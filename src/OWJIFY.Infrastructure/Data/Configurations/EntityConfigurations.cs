@@ -457,7 +457,7 @@ public class SystemConfigurations : IEntityTypeConfiguration<Notification>, IEnt
         builder.HasOne(pv => pv.ProfessionalProfile)
             .WithMany(p => p.VerificationRequests)
             .HasForeignKey(pv => pv.ProfessionalProfileId)
-            .OnDelete(DeleteBehavior.Cascade);
+            .OnDelete(DeleteBehavior.NoAction);
 
         builder.HasOne(pv => pv.ReviewedByUser)
             .WithMany()

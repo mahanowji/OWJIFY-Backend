@@ -33,7 +33,7 @@ public interface ICurrentUserService
 
 public interface IAuthService
 {
-    Task<AuthResponse> RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default);
+
     Task<AuthResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default);
     Task<AuthResponse> RefreshTokenAsync(RefreshTokenRequest request, CancellationToken cancellationToken = default);
     Task RevokeTokenAsync(string token, CancellationToken cancellationToken = default);
@@ -42,6 +42,8 @@ public interface IAuthService
     Task ResetPasswordAsync(ResetPasswordRequest request, CancellationToken cancellationToken = default);
     Task<AuthResponse> ConvertToProfessionalAsync(Guid userId, ConvertToProfessionalRequest request, CancellationToken cancellationToken = default);
     Task<UserProfileDto> GetCurrentUserProfileAsync(Guid userId, CancellationToken cancellationToken = default);
+    Task RegisterAsync(RegisterRequest request, CancellationToken cancellationToken = default);
+    Task<AuthResponse> ConfirmEmailAsync(ConfirmEmailRequest request, CancellationToken cancellationToken = default);
 }
 
 public interface IProfileService
@@ -201,7 +203,7 @@ public interface IFileStorageService
 
 public interface IEmailService
 {
-    Task SendEmailAsync(string to, string subject, string body, CancellationToken cancellationToken = default);
+    Task SendEmailConfirmationAsync(string to, string subject, string body, CancellationToken cancellationToken = default);
 }
 
 public interface IAuditLogService
@@ -219,3 +221,4 @@ public interface INotificationRealtimeNotifier
 {
     Task SendNotificationToUserAsync(Guid userId, NotificationDto notification);
 }
+

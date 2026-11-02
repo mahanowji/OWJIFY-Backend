@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.FileProviders;
-using Microsoft.OpenApi.Models;
+using Microsoft.OpenApi;
+using OWJIFY.API.Configurations;
 using OWJIFY.API.Hubs;
 using OWJIFY.API.Middleware;
 using OWJIFY.API.Services;
@@ -13,6 +14,7 @@ using Serilog;
 using System.Text.Json.Serialization;
 
 var builder = WebApplication.CreateBuilder(args);
+
 
 // Configure Serilog
 Log.Logger = new LoggerConfiguration()
@@ -68,42 +70,8 @@ builder.Services.AddCors(options =>
 
 // Configure Swagger / OpenAPI
 builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen(c =>
-{
-    c.SwaggerDoc("v1", new OpenApiInfo
-    {
-        Title = "OWJIFY Marketplace API",
-        Version = "v1",
-        Description = "Enterprise Professional Services Marketplace Backend API built with ASP.NET Core & Clean Architecture.",
-        Contact = new OpenApiContact
-        {
-            Name = "OWJIFY Architecture Team",
-            Email = "support@owjify.com"
-        }
-    });
-
-    // JWT Bearer security scheme definition
-    var securityScheme = new OpenApiSecurityScheme
-    {
-        Name = "Authorization",
-        Description = "Enter JWT Bearer token like: Bearer {token}",
-        In = ParameterLocation.Header,
-        Type = SecuritySchemeType.Http,
-        Scheme = "bearer",
-        BearerFormat = "JWT",
-        Reference = new OpenApiReference
-        {
-            Type = ReferenceType.SecurityScheme,
-            Id = "Bearer"
-        }
-    };
-
-    c.AddSecurityDefinition("Bearer", securityScheme);
-    c.AddSecurityRequirement(new OpenApiSecurityRequirement
-    {
-        { securityScheme, Array.Empty<string>() }
-    });
-});
+builder.Services.AddSwaggerConfiguration();
+builder.Services.AddMemoryCache();
 
 var app = builder.Build();
 
@@ -122,13 +90,8 @@ app.UseStaticFiles(new StaticFileOptions
     RequestPath = "/uploads"
 });
 
-// Swagger UI
-app.UseSwagger();
-app.UseSwaggerUI(c =>
-{
-    c.SwaggerEndpoint("/swagger/v1/swagger.json", "OWJIFY API v1");
-    c.RoutePrefix = string.Empty; // Swagger at root URL
-});
+
+app.UseSwaggerConfiguration();
 
 app.UseRouting();
 

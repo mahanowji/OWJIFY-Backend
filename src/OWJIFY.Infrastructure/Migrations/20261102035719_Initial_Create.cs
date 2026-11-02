@@ -3,10 +3,10 @@ using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
-namespace OWJIFY.Infrastructure.Data.Migrations
+namespace OWJIFY.Infrastructure.Migrations
 {
     /// <inheritdoc />
-    public partial class InitialCreate : Migration
+    public partial class Initial_Create : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
@@ -573,8 +573,7 @@ namespace OWJIFY.Infrastructure.Data.Migrations
                         name: "FK_ProfessionalVerifications_ProfessionalProfiles_ProfessionalProfileId",
                         column: x => x.ProfessionalProfileId,
                         principalTable: "ProfessionalProfiles",
-                        principalColumn: "Id",
-                        onDelete: ReferentialAction.Cascade);
+                        principalColumn: "Id");
                 });
 
             migrationBuilder.CreateTable(

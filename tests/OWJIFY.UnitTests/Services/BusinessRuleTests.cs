@@ -1,14 +1,8 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
 using FluentAssertions;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Moq;
 using OWJIFY.Application.Common.Exceptions;
 using OWJIFY.Application.DTOs.Advertisements;
-using OWJIFY.Application.DTOs.Auth;
 using OWJIFY.Application.DTOs.Reviews;
 using OWJIFY.Application.DTOs.ServiceRequests;
 using OWJIFY.Application.Interfaces.Services;
@@ -17,7 +11,6 @@ using OWJIFY.Domain.Enums;
 using OWJIFY.Infrastructure.Data;
 using OWJIFY.Infrastructure.Repositories;
 using OWJIFY.Infrastructure.Services;
-using Xunit;
 
 namespace OWJIFY.UnitTests.Services;
 

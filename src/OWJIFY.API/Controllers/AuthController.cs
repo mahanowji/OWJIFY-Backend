@@ -5,6 +5,7 @@ using OWJIFY.Application.Interfaces.Services;
 
 namespace OWJIFY.API.Controllers;
 
+[ApiExplorerSettings(GroupName = "auth")]
 public class AuthController : BaseApiController
 {
     private readonly IAuthService _authService;
@@ -17,8 +18,19 @@ public class AuthController : BaseApiController
     [HttpPost("register")]
     public async Task<IActionResult> Register([FromBody] RegisterRequest request, CancellationToken cancellationToken)
     {
-        var response = await _authService.RegisterAsync(request, cancellationToken);
-        return OkResponse(response, "User registered successfully.");
+        await _authService.RegisterAsync(request, cancellationToken);
+
+        return OkResponse("Registration successful. Please check your email for verification instructions.");
+
+    }
+
+
+    [HttpPost("confirm-email")]
+    public async Task<IActionResult> ConfirmEmail([FromBody] ConfirmEmailRequest request,CancellationToken cancellationToken)
+    {
+        var response = await _authService.ConfirmEmailAsync(request,cancellationToken);
+
+        return Ok(response);
     }
 
     [HttpPost("login")]

@@ -1,15 +1,17 @@
-using System;
-using System.IO;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
+using MailKit.Security;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using MimeKit;
 using OWJIFY.Application.Common.Exceptions;
 using OWJIFY.Application.DTOs.Files;
 using OWJIFY.Application.Interfaces.Services;
 using OWJIFY.Domain.Entities;
 using OWJIFY.Infrastructure.Data;
+using System;
+using System.IO;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace OWJIFY.Infrastructure.Services;
 
@@ -126,18 +128,65 @@ public class LocalFileStorageService : IFileStorageService
 
 public class EmailService : IEmailService
 {
+    private readonly IConfiguration _configuration;
     private readonly ILogger<EmailService> _logger;
 
-    public EmailService(ILogger<EmailService> logger)
+    public EmailService(
+        IConfiguration configuration,
+        ILogger<EmailService> logger)
     {
+        _configuration = configuration;
         _logger = logger;
     }
 
-    public Task SendEmailAsync(string to, string subject, string body, CancellationToken cancellationToken = default)
+    public async Task SendEmailConfirmationAsync(
+        string to,
+        string subject,
+        string body,
+        CancellationToken cancellationToken = default)
     {
-        // In development/production sandbox, we log the email delivery clearly
-        _logger.LogInformation("[EMAIL SERVICE DISPATCH] To: {To} | Subject: {Subject} | Body length: {Length}", to, subject, body.Length);
-        return Task.CompletedTask;
+        var settings = _configuration.GetSection("EmailSettings");
+
+        var email = new MimeMessage();
+
+        email.From.Add(new MailboxAddress(
+            settings["SenderName"],
+            settings["SenderEmail"]));
+
+        email.To.Add(MailboxAddress.Parse(to));
+        email.Subject = subject;
+
+        email.Body = new TextPart("plain")
+        {
+            Text = body
+        };
+
+        using var smtpClient = new MailKit.Net.Smtp.SmtpClient();
+
+        try
+        {
+            await smtpClient.ConnectAsync(
+                settings["SmtpServer"],
+                int.Parse(settings["SmtpPort"]!),
+                SecureSocketOptions.StartTls,
+                cancellationToken);
+
+            await smtpClient.AuthenticateAsync(
+                settings["Username"],
+                settings["Password"],
+                cancellationToken);
+
+            await smtpClient.SendAsync(email, cancellationToken);
+
+            await smtpClient.DisconnectAsync(true, cancellationToken);
+
+            _logger.LogInformation("Email sent successfully to {To}", to);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to send email to {To}", to);
+            throw;
+        }
     }
 }
 

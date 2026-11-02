@@ -182,7 +182,7 @@ public class FilesController : BaseApiController
     [HttpPost("upload")]
     [Consumes("multipart/form-data")]
     public async Task<IActionResult> UploadFile(
-        [FromForm] IFormFile file,
+         IFormFile file,
         [FromForm] string? category,
         CancellationToken cancellationToken)
     {

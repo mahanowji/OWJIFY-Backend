@@ -8,7 +8,7 @@ using OWJIFY.Infrastructure.Data;
 
 #nullable disable
 
-namespace OWJIFY.Infrastructure.Data.Migrations
+namespace OWJIFY.Infrastructure.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
     partial class ApplicationDbContextModelSnapshot : ModelSnapshot
@@ -17,7 +17,7 @@ namespace OWJIFY.Infrastructure.Data.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "8.0.8")
+                .HasAnnotation("ProductVersion", "10.0.14")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -1679,7 +1679,7 @@ namespace OWJIFY.Infrastructure.Data.Migrations
                     b.HasOne("OWJIFY.Domain.Entities.ProfessionalProfile", "ProfessionalProfile")
                         .WithMany("VerificationRequests")
                         .HasForeignKey("ProfessionalProfileId")
-                        .OnDelete(DeleteBehavior.Cascade)
+                        .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
                     b.HasOne("OWJIFY.Domain.Entities.ApplicationUser", "ReviewedByUser")
