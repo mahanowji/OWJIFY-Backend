@@ -153,6 +153,13 @@ public class EmailService : IEmailService
             settings["SenderName"],
             settings["SenderEmail"]));
 
+
+        var username = settings["Username"];
+        var password = settings["Password"];
+
+        _logger.LogInformation("SMTP Username: {Username}", username);
+        _logger.LogInformation("SMTP Password Length: {Length}", password?.Length ?? 0);
+
         email.To.Add(MailboxAddress.Parse(to));
         email.Subject = subject;
 
@@ -168,7 +175,7 @@ public class EmailService : IEmailService
             await smtpClient.ConnectAsync(
                 settings["SmtpServer"],
                 int.Parse(settings["SmtpPort"]!),
-                SecureSocketOptions.StartTls,
+                SecureSocketOptions.SslOnConnect,
                 cancellationToken);
 
             await smtpClient.AuthenticateAsync(

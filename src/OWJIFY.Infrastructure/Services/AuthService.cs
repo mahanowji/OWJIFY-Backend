@@ -58,6 +58,14 @@ public class AuthService : IAuthService
                 "An account with this email address already exists.");
         }
 
+
+        if (request.Password != request.ConfirmPassword)
+        {
+            throw new BadRequestException(
+                "Password and ConfirmPassword do not match.");
+        }
+
+
         var verificationCode = RandomNumberGenerator
             .GetInt32(100000, 1000000)
             .ToString();
@@ -84,7 +92,9 @@ public class AuthService : IAuthService
     }
 
 
-    public async Task<AuthResponse> ConfirmEmailAsync(ConfirmEmailRequest request,CancellationToken cancellationToken = default)
+    public async Task<AuthResponse> ConfirmEmailAsync(
+        ConfirmEmailRequest request,
+        CancellationToken cancellationToken = default)
     {
         var cacheKey = $"EmailVerification_{request.Email.Trim().ToUpperInvariant()}";
 
@@ -100,7 +110,8 @@ public class AuthService : IAuthService
             throw new BadRequestException("Invalid verification code.");
         }
 
-        var existingUser = await _userManager.FindByEmailAsync(pendingRegistration.Email);
+        var existingUser = await _userManager.FindByEmailAsync(
+            pendingRegistration.Email);
 
         if (existingUser != null)
         {
@@ -110,142 +121,152 @@ public class AuthService : IAuthService
                 "An account with this email address already exists.");
         }
 
-        await using var transaction =
-            await _context.Database.BeginTransactionAsync(cancellationToken);
+        // Get EF Core execution strategy
+        var strategy = _context.Database.CreateExecutionStrategy();
 
-        try
+        // Execute the entire transaction through the execution strategy
+        var response = await strategy.ExecuteAsync(async () =>
         {
-            var user = new ApplicationUser
+            await using var transaction =
+                await _context.Database.BeginTransactionAsync(cancellationToken);
+
+            try
             {
-                Id = Guid.NewGuid(),
-                UserName = pendingRegistration.Email,
-                Email = pendingRegistration.Email,
-                FullName = pendingRegistration.FullName,
-                AccountType = pendingRegistration.AccountType,
-                IsActive = true,
-                EmailConfirmed = true,
-                CreatedAt = DateTime.UtcNow
-            };
+                var user = new ApplicationUser
+                {
+                    Id = Guid.NewGuid(),
+                    UserName = pendingRegistration.Email,
+                    Email = pendingRegistration.Email,
+                    FullName = pendingRegistration.FullName,
+                    AccountType = pendingRegistration.AccountType,
+                    IsActive = true,
+                    EmailConfirmed = true,
+                    CreatedAt = DateTime.UtcNow
+                };
 
-            var result = await _userManager.CreateAsync(
-                user,
-                pendingRegistration.Password);
+                var result = await _userManager.CreateAsync(
+                    user,
+                    pendingRegistration.Password);
 
-            if (!result.Succeeded)
-            {
-                var errors = string.Join(
-                    "; ",
-                    result.Errors.Select(e => e.Description));
-
-                throw new BadRequestException(
-                    $"Registration failed: {errors}");
-            }
-
-            var roleName = pendingRegistration.AccountType.ToString();
-
-            if (!await _roleManager.RoleExistsAsync(roleName))
-            {
-                var roleResult = await _roleManager.CreateAsync(
-                    new ApplicationRole(roleName));
-
-                if (!roleResult.Succeeded)
+                if (!result.Succeeded)
                 {
                     var errors = string.Join(
                         "; ",
-                        roleResult.Errors.Select(e => e.Description));
+                        result.Errors.Select(e => e.Description));
 
                     throw new BadRequestException(
-                        $"Role creation failed: {errors}");
+                        $"Registration failed: {errors}");
                 }
-            }
 
-            var roleResultForUser = await _userManager.AddToRoleAsync(
-                user,
-                roleName);
+                var roleName = pendingRegistration.AccountType.ToString();
 
-            if (!roleResultForUser.Succeeded)
-            {
-                var errors = string.Join(
-                    "; ",
-                    roleResultForUser.Errors.Select(e => e.Description));
+                if (!await _roleManager.RoleExistsAsync(roleName))
+                {
+                    var roleResult = await _roleManager.CreateAsync(
+                        new ApplicationRole(roleName));
 
-                throw new BadRequestException(
-                    $"Assigning role failed: {errors}");
-            }
+                    if (!roleResult.Succeeded)
+                    {
+                        var errors = string.Join(
+                            "; ",
+                            roleResult.Errors.Select(e => e.Description));
 
-            var profile = new UserProfile
-            {
-                UserId = user.Id,
-                FullName = user.FullName,
-                Email = user.Email,
-                AccountType = user.AccountType,
-                IsActive = true,
-                IsEmailVerified = true
-            };
+                        throw new BadRequestException(
+                            $"Role creation failed: {errors}");
+                    }
+                }
 
-            _context.UserProfiles.Add(profile);
+                var roleResultForUser = await _userManager.AddToRoleAsync(
+                    user,
+                    roleName);
 
-            Guid? professionalProfileId = null;
+                if (!roleResultForUser.Succeeded)
+                {
+                    var errors = string.Join(
+                        "; ",
+                        roleResultForUser.Errors.Select(e => e.Description));
 
-            if (pendingRegistration.AccountType == UserRole.Professional)
-            {
-                var proProfile = new ProfessionalProfile
+                    throw new BadRequestException(
+                        $"Assigning role failed: {errors}");
+                }
+
+                var profile = new UserProfile
                 {
                     UserId = user.Id,
-                    ProfessionalHeadline = "New Professional",
-                    ExperienceYears = 0,
-                    VerificationStatus = VerificationStatus.Unverified
+                    FullName = user.FullName,
+                    Email = user.Email,
+                    AccountType = user.AccountType,
+                    IsActive = true,
+                    IsEmailVerified = true
                 };
 
-                _context.ProfessionalProfiles.Add(proProfile);
+                _context.UserProfiles.Add(profile);
 
-                professionalProfileId = proProfile.Id;
+                Guid? professionalProfileId = null;
+
+                if (pendingRegistration.AccountType == UserRole.Professional)
+                {
+                    var proProfile = new ProfessionalProfile
+                    {
+                        UserId = user.Id,
+                        ProfessionalHeadline = "New Professional",
+                        ExperienceYears = 0,
+                        VerificationStatus = VerificationStatus.Unverified
+                    };
+
+                    _context.ProfessionalProfiles.Add(proProfile);
+
+                    professionalProfileId = proProfile.Id;
+                }
+
+                await _context.SaveChangesAsync(cancellationToken);
+
+                var (token, jwtId, expiresAt) =
+                    _jwtGenerator.GenerateAccessToken(
+                        user,
+                        roleName,
+                        professionalProfileId);
+
+                var refreshToken = await CreateRefreshTokenAsync(
+                    user.Id,
+                    jwtId,
+                    cancellationToken);
+
+                await transaction.CommitAsync(cancellationToken);
+
+                return new AuthResponse
+                {
+                    UserId = user.Id,
+                    Email = user.Email,
+                    FullName = user.FullName,
+                    Role = roleName,
+                    AvatarUrl = user.AvatarUrl,
+                    AccessToken = token,
+                    RefreshToken = refreshToken.Token,
+                    AccessTokenExpiresAt = expiresAt,
+                    RefreshTokenExpiresAt = refreshToken.ExpiryDate,
+                    ProfessionalProfileId = professionalProfileId
+                };
             }
-
-            await _context.SaveChangesAsync(cancellationToken);
-
-            var (token, jwtId, expiresAt) =
-                _jwtGenerator.GenerateAccessToken(
-                    user,
-                    roleName,
-                    professionalProfileId);
-
-            var refreshToken = await CreateRefreshTokenAsync(
-                user.Id,
-                jwtId,
-                cancellationToken);
-
-            await transaction.CommitAsync(cancellationToken);
-
-            _memoryCache.Remove(cacheKey);
-
-            await _auditLogService.LogAsync(
-                user.Id,
-                user.Email,
-                "UserRegistered",
-                nameof(ApplicationUser),
-                user.Id.ToString(),
-                $"Registered as {roleName}");
-
-            return new AuthResponse
+            catch
             {
-                UserId = user.Id,
-                Email = user.Email,
-                FullName = user.FullName,
-                Role = roleName,
-                AvatarUrl = user.AvatarUrl,
-                AccessToken = token,
-                RefreshToken = refreshToken.Token,
-                AccessTokenExpiresAt = expiresAt,
-                RefreshTokenExpiresAt = refreshToken.ExpiryDate,
-                ProfessionalProfileId = professionalProfileId
-            };
-        }
-        catch
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            throw;
-        }
+                await transaction.RollbackAsync(cancellationToken);
+                throw;
+            }
+        });
+
+        // Remove pending registration after successful transaction
+        _memoryCache.Remove(cacheKey);
+
+        await _auditLogService.LogAsync(
+            response.UserId,
+            response.Email,
+            "UserRegistered",
+            nameof(ApplicationUser),
+            response.UserId.ToString(),
+            $"Registered as {response.Role}");
+
+        return response;
     }
 
     public async Task<AuthResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
