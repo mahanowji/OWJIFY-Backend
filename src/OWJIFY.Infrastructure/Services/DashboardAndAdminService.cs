@@ -424,7 +424,7 @@ public class AdminService : IAdminService
         };
     }
 
-    public async Task<PagedResult<AuditLogDto>> GetAuditLogsAsync(Guid? userId, string? entityName, PaginationParams pagination, CancellationToken cancellationToken = default)
+    public async Task<PagedResult<AuditLogDto>> GetAuditLogsAsync(string? userId, string? entityName, PaginationParams pagination, CancellationToken cancellationToken = default)
     {
         var (items, total) = await _auditRepo.GetPagedLogsAsync(userId, entityName, pagination.PageNumber, pagination.PageSize, cancellationToken);
 

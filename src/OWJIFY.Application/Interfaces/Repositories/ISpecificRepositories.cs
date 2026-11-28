@@ -128,7 +128,7 @@ public interface IRefreshTokenRepository : IRepository<RefreshToken>
 public interface IAuditLogRepository : IRepository<AuditLog>
 {
     Task<(List<AuditLog> Items, int TotalCount)> GetPagedLogsAsync(
-        Guid? userId, string? entityName, int pageNumber, int pageSize, CancellationToken cancellationToken = default);
+        string? userId, string? entityName, int pageNumber, int pageSize, CancellationToken cancellationToken = default);
 }
 
 public interface IProfessionalVerificationRepository : IRepository<ProfessionalVerification>

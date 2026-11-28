@@ -104,9 +104,9 @@ public class AdminController : BaseApiController
     }
 
     [HttpGet("audit-logs")]
-    public async Task<IActionResult> GetAuditLogs([FromQuery] Guid? userId, [FromQuery] string? entityName, [FromQuery] PaginationParams pagination, CancellationToken cancellationToken)
+    public async Task<IActionResult> GetAuditLogs([FromQuery] string? userEmail, [FromQuery] string? entityName, [FromQuery] PaginationParams pagination, CancellationToken cancellationToken)
     {
-        var logs = await _adminService.GetAuditLogsAsync(userId, entityName, pagination, cancellationToken);
+        var logs = await _adminService.GetAuditLogsAsync(userEmail, entityName, pagination, cancellationToken);
         return OkResponse(logs);
     }
 

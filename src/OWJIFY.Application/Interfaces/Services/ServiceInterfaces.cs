@@ -190,7 +190,7 @@ public interface IAdminService
     Task UpdateUserStatusAsync(Guid targetUserId, UpdateUserStatusRequest request, CancellationToken cancellationToken = default);
     Task<PagedResult<ProfessionalVerificationDto>> GetVerificationsAsync(VerificationStatus? status, PaginationParams pagination, CancellationToken cancellationToken = default);
     Task<ProfessionalVerificationDto> ReviewVerificationAsync(Guid adminId, Guid verificationId, ReviewVerificationRequest request, CancellationToken cancellationToken = default);
-    Task<PagedResult<AuditLogDto>> GetAuditLogsAsync(Guid? userId, string? entityName, PaginationParams pagination, CancellationToken cancellationToken = default);
+    Task<PagedResult<AuditLogDto>> GetAuditLogsAsync(string? userEmail, string? entityName, PaginationParams pagination, CancellationToken cancellationToken = default);
     Task<List<PlatformSettingDto>> GetSettingsAsync(CancellationToken cancellationToken = default);
     Task<PlatformSettingDto> UpdateSettingAsync(string key, UpdatePlatformSettingRequest request, CancellationToken cancellationToken = default);
 }

@@ -853,13 +853,13 @@ public class AuditLogRepository : Repository<AuditLog>, IAuditLogRepository
     public AuditLogRepository(ApplicationDbContext context) : base(context) { }
 
     public async Task<(List<AuditLog> Items, int TotalCount)> GetPagedLogsAsync(
-        Guid? userId, string? entityName, int pageNumber, int pageSize, CancellationToken cancellationToken = default)
+        string? userEmail, string? entityName, int pageNumber, int pageSize, CancellationToken cancellationToken = default)
     {
         var query = DbSet.AsQueryable();
 
-        if (userId.HasValue)
+        if (!string.IsNullOrEmpty(userEmail))
         {
-            query = query.Where(a => a.UserId == userId.Value);
+            query = query.Where(a => a.UserEmail == userEmail);
         }
 
         if (!string.IsNullOrWhiteSpace(entityName))
