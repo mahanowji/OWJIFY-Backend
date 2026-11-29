@@ -159,11 +159,16 @@ public interface ISupportTicketService
 {
     Task<SupportTicketDto> CreateTicketAsync(Guid userId, CreateSupportTicketRequest request, CancellationToken cancellationToken = default);
     Task<PagedResult<SupportTicketDto>> GetUserTicketsAsync(Guid userId, TicketFilterParams filter, CancellationToken cancellationToken = default);
-    Task<PagedResult<SupportTicketDto>> GetAllTicketsAsync(TicketFilterParams filter, CancellationToken cancellationToken = default);
+    Task<PagedResult<SupportTicketDto>> GetAllTicketsAsync(
+        Guid currentStaffUserId,
+        bool isStaffAdmin,
+        TicketFilterParams filter,
+        CancellationToken cancellationToken = default);
     Task<SupportTicketDto> GetTicketByIdAsync(Guid userId, Guid ticketId, CancellationToken cancellationToken = default);
     Task<SupportTicketMessageDto> AddMessageAsync(Guid userId, Guid ticketId, AddTicketMessageRequest request, CancellationToken cancellationToken = default);
     Task<SupportTicketDto> UpdateTicketStatusAsync(Guid userId, Guid ticketId, UpdateTicketStatusRequest request, CancellationToken cancellationToken = default);
     Task<SupportTicketDto> AssignTicketAsync(Guid ticketId, AssignTicketRequest request, CancellationToken cancellationToken = default);
+    Task<SupportTicketDto> UnassignTicketAsync(Guid ticketId, CancellationToken cancellationToken = default);
 }
 
 public interface IReportService

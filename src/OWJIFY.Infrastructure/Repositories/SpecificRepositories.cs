@@ -653,12 +653,25 @@ public class SupportTicketRepository : Repository<SupportTicket>, ISupportTicket
     }
 
     public async Task<(List<SupportTicket> Items, int TotalCount)> GetAllTicketsAsync(
-        TicketStatus? status, TicketPriority? priority, Guid? assignedOperatorId, int pageNumber, int pageSize, CancellationToken cancellationToken = default)
+        TicketStatus? status,
+        TicketPriority? priority,
+        Guid? assignedOperatorId,
+        int pageNumber,
+        int pageSize,
+        Guid? currentStaffUserId = null,
+        bool isStaffAdmin = false,
+        CancellationToken cancellationToken = default)
     {
         var query = DbSet
             .Include(t => t.User)
             .Include(t => t.AssignedOperator)
             .AsQueryable();
+
+        // اگر کاربر ادمین نبود (اپراتور بود)، فقط تیکت‌های عمومی (اساین‌نشده) و تیکت‌های خودش رو ببینه
+        if (!isStaffAdmin && currentStaffUserId.HasValue)
+        {
+            query = query.Where(t => t.AssignedOperatorId == null || t.AssignedOperatorId == currentStaffUserId.Value);
+        }
 
         if (status.HasValue)
         {

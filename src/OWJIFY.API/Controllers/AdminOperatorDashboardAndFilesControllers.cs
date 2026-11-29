@@ -152,7 +152,7 @@ public class OperatorController : BaseApiController
     [HttpGet("tickets")]
     public async Task<IActionResult> GetTickets([FromQuery] TicketFilterParams filter, CancellationToken cancellationToken)
     {
-        var tickets = await _ticketService.GetAllTicketsAsync(filter, cancellationToken);
+        var tickets = await _ticketService.GetAllTicketsAsync(CurrentUserId, false, filter, cancellationToken);
         return OkResponse(tickets);
     }
 

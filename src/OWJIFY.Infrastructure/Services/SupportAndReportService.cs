@@ -77,9 +77,22 @@ public class SupportTicketService : ISupportTicketService
         return new PagedResult<SupportTicketDto>(dtos, total, filter.PageNumber, filter.PageSize);
     }
 
-    public async Task<PagedResult<SupportTicketDto>> GetAllTicketsAsync(TicketFilterParams filter, CancellationToken cancellationToken = default)
+    public async Task<PagedResult<SupportTicketDto>> GetAllTicketsAsync(
+        Guid currentStaffUserId,
+        bool isStaffAdmin,
+        TicketFilterParams filter,
+        CancellationToken cancellationToken = default)
     {
-        var (items, total) = await _ticketRepo.GetAllTicketsAsync(filter.Status, filter.Priority, filter.AssignedOperatorId, filter.PageNumber, filter.PageSize, cancellationToken);
+        var (items, total) = await _ticketRepo.GetAllTicketsAsync(
+            filter.Status,
+            filter.Priority,
+            filter.AssignedOperatorId,
+            filter.PageNumber,
+            filter.PageSize,
+            currentStaffUserId,
+            isStaffAdmin,
+            cancellationToken);
+
         var dtos = items.Select(MapToDto).ToList();
         return new PagedResult<SupportTicketDto>(dtos, total, filter.PageNumber, filter.PageSize);
     }
@@ -206,6 +219,22 @@ public class SupportTicketService : ISupportTicketService
             ticket.Id.ToString(),
             nameof(SupportTicket),
             cancellationToken);
+
+        return await GetTicketByIdAsync(ticket.UserId, ticketId, cancellationToken);
+    }
+
+
+    public async Task<SupportTicketDto> UnassignTicketAsync(Guid ticketId, CancellationToken cancellationToken = default)
+    {
+        var ticket = await _context.SupportTickets.FirstOrDefaultAsync(t => t.Id == ticketId, cancellationToken);
+        if (ticket == null)
+            throw new NotFoundException(nameof(SupportTicket), ticketId);
+
+        // حذف اپراتور از روی تیکت
+        ticket.AssignedOperatorId = null;
+        ticket.UpdatedAt = DateTime.Now;
+
+        await _context.SaveChangesAsync(cancellationToken);
 
         return await GetTicketByIdAsync(ticket.UserId, ticketId, cancellationToken);
     }

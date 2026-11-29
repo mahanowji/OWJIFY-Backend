@@ -89,7 +89,8 @@ public class SupportController : BaseApiController
     [HttpGet("tickets")]
     public async Task<IActionResult> GetAllTickets([FromQuery] TicketFilterParams filter, CancellationToken cancellationToken)
     {
-        var tickets = await _ticketService.GetAllTicketsAsync(filter, cancellationToken);
+        var isStaffAdmin = User.IsInRole("Admin");
+        var tickets = await _ticketService.GetAllTicketsAsync(CurrentUserId, isStaffAdmin, filter, cancellationToken);
         return OkResponse(tickets);
     }
 
@@ -123,5 +124,15 @@ public class SupportController : BaseApiController
     {
         var ticket = await _ticketService.AssignTicketAsync(id, request, cancellationToken);
         return OkResponse(ticket, "Ticket assigned successfully.");
+    }
+
+
+
+    [Authorize(Roles = "Operator,Admin")]
+    [HttpPatch("tickets/{id:guid}/unassign")]
+    public async Task<IActionResult> unassign(Guid id, CancellationToken cancellationToken)
+    {
+        var ticket = await _ticketService.UnassignTicketAsync(id, cancellationToken);
+        return OkResponse(ticket, "Ticket unassigned successfully.");
     }
 }

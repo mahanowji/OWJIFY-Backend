@@ -96,7 +96,14 @@ public interface ISupportTicketRepository : IRepository<SupportTicket>
     Task<(List<SupportTicket> Items, int TotalCount)> GetUserTicketsAsync(
         Guid userId, TicketStatus? status, int pageNumber, int pageSize, CancellationToken cancellationToken = default);
     Task<(List<SupportTicket> Items, int TotalCount)> GetAllTicketsAsync(
-        TicketStatus? status, TicketPriority? priority, Guid? assignedOperatorId, int pageNumber, int pageSize, CancellationToken cancellationToken = default);
+    TicketStatus? status,
+    TicketPriority? priority,
+    Guid? assignedOperatorId,
+    int pageNumber,
+    int pageSize,
+    Guid? currentStaffUserId = null,
+    bool isStaffAdmin = false,
+    CancellationToken cancellationToken = default);
 }
 
 public interface IReportRepository : IRepository<Report>
