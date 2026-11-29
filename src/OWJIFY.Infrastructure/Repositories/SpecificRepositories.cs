@@ -859,7 +859,7 @@ public class AuditLogRepository : Repository<AuditLog>, IAuditLogRepository
 
         if (!string.IsNullOrEmpty(userEmail))
         {
-            query = query.Where(a => a.UserEmail == userEmail);
+            query = query.Where(a => a.UserEmail.Contains(userEmail));
         }
 
         if (!string.IsNullOrWhiteSpace(entityName))
