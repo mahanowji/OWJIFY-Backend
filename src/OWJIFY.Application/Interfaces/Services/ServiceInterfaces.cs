@@ -1,8 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Threading;
-using System.Threading.Tasks;
 using OWJIFY.Application.Common;
 using OWJIFY.Application.DTOs.Admin;
 using OWJIFY.Application.DTOs.Advertisements;
