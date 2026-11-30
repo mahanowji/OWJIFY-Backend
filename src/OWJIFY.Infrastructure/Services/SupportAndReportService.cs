@@ -77,24 +77,42 @@ public class SupportTicketService : ISupportTicketService
         return new PagedResult<SupportTicketDto>(dtos, total, filter.PageNumber, filter.PageSize);
     }
 
-    public async Task<PagedResult<SupportTicketDto>> GetAllTicketsAsync(
-        Guid currentStaffUserId,
-        bool isStaffAdmin,
-        TicketFilterParams filter,
-        CancellationToken cancellationToken = default)
+    public async Task<PagedResult<SupportTicketDto>> GetAllTicketsAsync(TicketFilterParams filter, CancellationToken cancellationToken = default)
     {
-        var (items, total) = await _ticketRepo.GetAllTicketsAsync(
-            filter.Status,
-            filter.Priority,
-            filter.AssignedOperatorId,
-            filter.PageNumber,
-            filter.PageSize,
-            currentStaffUserId,
-            isStaffAdmin,
-            cancellationToken);
-
+        var (items, total) = await _ticketRepo.GetAllTicketsAsync(filter.Status, filter.Priority, filter.AssignedOperatorId, filter.PageNumber, filter.PageSize, cancellationToken);
         var dtos = items.Select(MapToDto).ToList();
         return new PagedResult<SupportTicketDto>(dtos, total, filter.PageNumber, filter.PageSize);
+    }
+
+    public async Task<PagedResult<SupportTicketDto>> GetOperatorTicketsAsync(Guid operatorId, TicketFilterParams filter, CancellationToken cancellationToken = default)
+    {
+        var query = _context.SupportTickets
+            .Include(t => t.User)
+            .Include(t => t.AssignedOperator)
+            .Where(t => t.AssignedOperatorId == operatorId || t.AssignedOperatorId == null);
+
+        if (filter.Status.HasValue)
+        {
+            query = query.Where(t => t.Status == filter.Status.Value);
+        }
+
+        if (filter.Priority.HasValue)
+        {
+            query = query.Where(t => t.Priority == filter.Priority.Value);
+        }
+
+        var total = await query.CountAsync(cancellationToken);
+        var pageNumber = filter.PageNumber < 1 ? 1 : filter.PageNumber;
+        var pageSize = filter.PageSize < 1 ? 10 : filter.PageSize;
+
+        var items = await query
+            .OrderByDescending(t => t.CreatedAt)
+            .Skip((pageNumber - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        var dtos = items.Select(MapToDto).ToList();
+        return new PagedResult<SupportTicketDto>(dtos, total, pageNumber, pageSize);
     }
 
     public async Task<SupportTicketDto> GetTicketByIdAsync(Guid userId, Guid ticketId, CancellationToken cancellationToken = default)
@@ -104,9 +122,11 @@ public class SupportTicketService : ISupportTicketService
             throw new NotFoundException(nameof(SupportTicket), ticketId);
 
         var isOwner = t.UserId == userId;
-        var isStaff = await _context.UserRoles.AnyAsync(ur => ur.UserId == userId && _context.Roles.Any(r => r.Id == ur.RoleId && (r.Name == UserRole.Admin.ToString() || r.Name == UserRole.Operator.ToString())), cancellationToken);
+        var isAdmin = await _context.UserRoles.AnyAsync(ur => ur.UserId == userId && _context.Roles.Any(r => r.Id == ur.RoleId && r.Name == UserRole.Admin.ToString()), cancellationToken);
+        var isAssignedOperator = t.AssignedOperatorId == userId;
+        var isUnassigned = t.AssignedOperatorId == null;
 
-        if (!isOwner && !isStaff)
+        if (!isOwner && !isAdmin && !isAssignedOperator && !isUnassigned)
             throw new ForbiddenException("You are not authorized to view this support ticket.");
 
         return MapToDto(t);
@@ -122,11 +142,14 @@ public class SupportTicketService : ISupportTicketService
             throw new NotFoundException(nameof(SupportTicket), ticketId);
 
         var isOwner = ticket.UserId == userId;
-        var isStaff = await _context.UserRoles.AnyAsync(ur => ur.UserId == userId && _context.Roles.Any(r => r.Id == ur.RoleId && (r.Name == UserRole.Admin.ToString() || r.Name == UserRole.Operator.ToString())), cancellationToken);
+        var isAdmin = await _context.UserRoles.AnyAsync(ur => ur.UserId == userId && _context.Roles.Any(r => r.Id == ur.RoleId && r.Name == UserRole.Admin.ToString()), cancellationToken);
+        var isAssignedOperator = ticket.AssignedOperatorId == userId;
+        var isUnassigned = ticket.AssignedOperatorId == null;
 
-        if (!isOwner && !isStaff)
+        if (!isOwner && !isAdmin && !isAssignedOperator && !isUnassigned)
             throw new ForbiddenException("You are not authorized to respond to this ticket.");
 
+        var isStaff = isAdmin || isAssignedOperator || isUnassigned;
         var sender = await _context.Users.FindAsync(new object[] { userId }, cancellationToken);
 
         var msg = new SupportTicketMessage
@@ -134,14 +157,14 @@ public class SupportTicketService : ISupportTicketService
             TicketId = ticketId,
             SenderId = userId,
             Content = request.Content.Trim(),
-            IsStaffReply = isStaff,
+            IsStaffReply = isStaff && !isOwner,
             AttachmentUrl = request.AttachmentUrl,
             CreatedAt = DateTime.UtcNow
         };
 
         _context.SupportTicketMessages.Add(msg);
 
-        if (isStaff)
+        if (isStaff && !isOwner)
         {
             ticket.Status = TicketStatus.WaitingForUser;
             await _notificationService.CreateNotificationAsync(
@@ -181,9 +204,11 @@ public class SupportTicketService : ISupportTicketService
             throw new NotFoundException(nameof(SupportTicket), ticketId);
 
         var isOwner = ticket.UserId == userId;
-        var isStaff = await _context.UserRoles.AnyAsync(ur => ur.UserId == userId && _context.Roles.Any(r => r.Id == ur.RoleId && (r.Name == UserRole.Admin.ToString() || r.Name == UserRole.Operator.ToString())), cancellationToken);
+        var isAdmin = await _context.UserRoles.AnyAsync(ur => ur.UserId == userId && _context.Roles.Any(r => r.Id == ur.RoleId && r.Name == UserRole.Admin.ToString()), cancellationToken);
+        var isAssignedOperator = ticket.AssignedOperatorId == userId;
+        var isUnassigned = ticket.AssignedOperatorId == null;
 
-        if (!isOwner && !isStaff)
+        if (!isOwner && !isAdmin && !isAssignedOperator && !isUnassigned)
             throw new ForbiddenException("You cannot update the status of this ticket.");
 
         if (isOwner && request.Status != TicketStatus.Closed && request.Status != TicketStatus.Open)
@@ -201,6 +226,11 @@ public class SupportTicketService : ISupportTicketService
         var ticket = await _context.SupportTickets.FirstOrDefaultAsync(t => t.Id == ticketId, cancellationToken);
         if (ticket == null)
             throw new NotFoundException(nameof(SupportTicket), ticketId);
+
+        if (request.OperatorId == Guid.Empty)
+        {
+            return await UnassignTicketAsync(ticketId, cancellationToken);
+        }
 
         var op = await _context.Users.FindAsync(new object[] { request.OperatorId }, cancellationToken);
         if (op == null)
@@ -223,20 +253,42 @@ public class SupportTicketService : ISupportTicketService
         return await GetTicketByIdAsync(ticket.UserId, ticketId, cancellationToken);
     }
 
-
     public async Task<SupportTicketDto> UnassignTicketAsync(Guid ticketId, CancellationToken cancellationToken = default)
     {
         var ticket = await _context.SupportTickets.FirstOrDefaultAsync(t => t.Id == ticketId, cancellationToken);
         if (ticket == null)
             throw new NotFoundException(nameof(SupportTicket), ticketId);
 
-        // حذف اپراتور از روی تیکت
         ticket.AssignedOperatorId = null;
-        ticket.UpdatedAt = DateTime.Now;
-
+        ticket.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync(cancellationToken);
 
+        await _auditLogService.LogAsync(null, null, "UnassignTicket", nameof(SupportTicket), ticketId.ToString(), "Ticket assignment removed");
+
         return await GetTicketByIdAsync(ticket.UserId, ticketId, cancellationToken);
+    }
+
+    public async Task DeleteMessageAsync(Guid userId, Guid ticketId, Guid messageId, CancellationToken cancellationToken = default)
+    {
+        var ticket = await _context.SupportTickets.FirstOrDefaultAsync(t => t.Id == ticketId, cancellationToken);
+        if (ticket == null)
+            throw new NotFoundException(nameof(SupportTicket), ticketId);
+
+        var msg = await _context.SupportTicketMessages.FirstOrDefaultAsync(m => m.Id == messageId && m.TicketId == ticketId, cancellationToken);
+        if (msg == null)
+            throw new NotFoundException(nameof(SupportTicketMessage), messageId);
+
+        var isStaff = await _context.UserRoles.AnyAsync(ur => ur.UserId == userId && _context.Roles.Any(r => r.Id == ur.RoleId && (r.Name == UserRole.Admin.ToString() || r.Name == UserRole.Operator.ToString())), cancellationToken);
+        var isSender = msg.SenderId == userId;
+
+        if (!isStaff && !isSender)
+            throw new ForbiddenException("You are not authorized to delete this message.");
+
+        _context.SupportTicketMessages.Remove(msg);
+        ticket.UpdatedAt = DateTime.UtcNow;
+        await _context.SaveChangesAsync(cancellationToken);
+
+        await _auditLogService.LogAsync(userId, null, "DeleteTicketMessage", nameof(SupportTicketMessage), messageId.ToString(), $"Deleted message in ticket #{ticket.TicketNumber}");
     }
 
     private static SupportTicketDto MapToDto(SupportTicket t)

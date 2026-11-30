@@ -89,9 +89,16 @@ public class SupportController : BaseApiController
     [HttpGet("tickets")]
     public async Task<IActionResult> GetAllTickets([FromQuery] TicketFilterParams filter, CancellationToken cancellationToken)
     {
-        var isStaffAdmin = User.IsInRole("Admin");
-        var tickets = await _ticketService.GetAllTicketsAsync(CurrentUserId, isStaffAdmin, filter, cancellationToken);
-        return OkResponse(tickets);
+        if (User.IsInRole("Admin"))
+        {
+            var tickets = await _ticketService.GetAllTicketsAsync(filter, cancellationToken);
+            return OkResponse(tickets);
+        }
+        else
+        {
+            var tickets = await _ticketService.GetOperatorTicketsAsync(CurrentUserId, filter, cancellationToken);
+            return OkResponse(tickets);
+        }
     }
 
     [Authorize]
@@ -118,7 +125,7 @@ public class SupportController : BaseApiController
         return OkResponse(ticket, "Ticket status updated.");
     }
 
-    [Authorize(Roles = "Operator,Admin")]
+    [Authorize(Roles = "Admin")]
     [HttpPatch("tickets/{id:guid}/assign")]
     public async Task<IActionResult> AssignTicket(Guid id, [FromBody] AssignTicketRequest request, CancellationToken cancellationToken)
     {
@@ -126,13 +133,19 @@ public class SupportController : BaseApiController
         return OkResponse(ticket, "Ticket assigned successfully.");
     }
 
-
-
-    [Authorize(Roles = "Operator,Admin")]
+    [Authorize(Roles = "Admin")]
     [HttpPatch("tickets/{id:guid}/unassign")]
-    public async Task<IActionResult> unassign(Guid id, CancellationToken cancellationToken)
+    public async Task<IActionResult> UnassignTicket(Guid id, CancellationToken cancellationToken)
     {
         var ticket = await _ticketService.UnassignTicketAsync(id, cancellationToken);
         return OkResponse(ticket, "Ticket unassigned successfully.");
+    }
+
+    [Authorize(Roles = "Operator,Admin")]
+    [HttpDelete("tickets/{ticketId:guid}/messages/{messageId:guid}")]
+    public async Task<IActionResult> DeleteMessage(Guid ticketId, Guid messageId, CancellationToken cancellationToken)
+    {
+        await _ticketService.DeleteMessageAsync(CurrentUserId, ticketId, messageId, cancellationToken);
+        return OkResponse("Ticket message deleted successfully.");
     }
 }

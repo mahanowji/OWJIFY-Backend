@@ -36,9 +36,9 @@ public class DashboardController : BaseApiController
 
     [Authorize(Roles = "Operator,Admin")]
     [HttpGet("operator")]
-    public async Task<IActionResult> GetOperatorDashboard(CancellationToken cancellationToken)
+    public async Task<IActionResult> GetOperatorDashboard(Guid guid,CancellationToken cancellationToken)
     {
-        var data = await _dashboardService.GetOperatorDashboardAsync(cancellationToken);
+        var data = await _dashboardService.GetOperatorDashboardAsync(guid,cancellationToken);
         return OkResponse(data);
     }
 
@@ -104,9 +104,9 @@ public class AdminController : BaseApiController
     }
 
     [HttpGet("audit-logs")]
-    public async Task<IActionResult> GetAuditLogs([FromQuery] string? userEmail, [FromQuery] string? entityName, [FromQuery] PaginationParams pagination, CancellationToken cancellationToken)
+    public async Task<IActionResult> GetAuditLogs([FromQuery] Guid? userId, [FromQuery] string? entityName, [FromQuery] PaginationParams pagination, CancellationToken cancellationToken)
     {
-        var logs = await _adminService.GetAuditLogsAsync(userEmail, entityName, pagination, cancellationToken);
+        var logs = await _adminService.GetAuditLogsAsync(userId, entityName, pagination, cancellationToken);
         return OkResponse(logs);
     }
 
@@ -145,14 +145,14 @@ public class OperatorController : BaseApiController
     [HttpGet("dashboard")]
     public async Task<IActionResult> GetDashboard(CancellationToken cancellationToken)
     {
-        var stats = await _dashboardService.GetOperatorDashboardAsync(cancellationToken);
+        var stats = await _dashboardService.GetOperatorDashboardAsync(CurrentUserId, cancellationToken);
         return OkResponse(stats);
     }
 
     [HttpGet("tickets")]
     public async Task<IActionResult> GetTickets([FromQuery] TicketFilterParams filter, CancellationToken cancellationToken)
     {
-        var tickets = await _ticketService.GetAllTicketsAsync(CurrentUserId, false, filter, cancellationToken);
+        var tickets = await _ticketService.GetOperatorTicketsAsync(CurrentUserId, filter, cancellationToken);
         return OkResponse(tickets);
     }
 

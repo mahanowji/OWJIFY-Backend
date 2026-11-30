@@ -653,25 +653,12 @@ public class SupportTicketRepository : Repository<SupportTicket>, ISupportTicket
     }
 
     public async Task<(List<SupportTicket> Items, int TotalCount)> GetAllTicketsAsync(
-        TicketStatus? status,
-        TicketPriority? priority,
-        Guid? assignedOperatorId,
-        int pageNumber,
-        int pageSize,
-        Guid? currentStaffUserId = null,
-        bool isStaffAdmin = false,
-        CancellationToken cancellationToken = default)
+        TicketStatus? status, TicketPriority? priority, Guid? assignedOperatorId, int pageNumber, int pageSize, CancellationToken cancellationToken = default)
     {
         var query = DbSet
             .Include(t => t.User)
             .Include(t => t.AssignedOperator)
             .AsQueryable();
-
-        // اگر کاربر ادمین نبود (اپراتور بود)، فقط تیکت‌های عمومی (اساین‌نشده) و تیکت‌های خودش رو ببینه
-        if (!isStaffAdmin && currentStaffUserId.HasValue)
-        {
-            query = query.Where(t => t.AssignedOperatorId == null || t.AssignedOperatorId == currentStaffUserId.Value);
-        }
 
         if (status.HasValue)
         {
@@ -866,13 +853,13 @@ public class AuditLogRepository : Repository<AuditLog>, IAuditLogRepository
     public AuditLogRepository(ApplicationDbContext context) : base(context) { }
 
     public async Task<(List<AuditLog> Items, int TotalCount)> GetPagedLogsAsync(
-        string? userEmail, string? entityName, int pageNumber, int pageSize, CancellationToken cancellationToken = default)
+        Guid? userId, string? entityName, int pageNumber, int pageSize, CancellationToken cancellationToken = default)
     {
         var query = DbSet.AsQueryable();
 
-        if (!string.IsNullOrEmpty(userEmail))
+        if (userId.HasValue)
         {
-            query = query.Where(a => a.UserEmail.Contains(userEmail));
+            query = query.Where(a => a.UserId == userId.Value);
         }
 
         if (!string.IsNullOrWhiteSpace(entityName))

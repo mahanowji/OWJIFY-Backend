@@ -1,3 +1,8 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
 using OWJIFY.Application.Common;
 using OWJIFY.Application.DTOs.Admin;
 using OWJIFY.Application.DTOs.Advertisements;
@@ -154,16 +159,14 @@ public interface ISupportTicketService
 {
     Task<SupportTicketDto> CreateTicketAsync(Guid userId, CreateSupportTicketRequest request, CancellationToken cancellationToken = default);
     Task<PagedResult<SupportTicketDto>> GetUserTicketsAsync(Guid userId, TicketFilterParams filter, CancellationToken cancellationToken = default);
-    Task<PagedResult<SupportTicketDto>> GetAllTicketsAsync(
-        Guid currentStaffUserId,
-        bool isStaffAdmin,
-        TicketFilterParams filter,
-        CancellationToken cancellationToken = default);
+    Task<PagedResult<SupportTicketDto>> GetAllTicketsAsync(TicketFilterParams filter, CancellationToken cancellationToken = default);
+    Task<PagedResult<SupportTicketDto>> GetOperatorTicketsAsync(Guid operatorId, TicketFilterParams filter, CancellationToken cancellationToken = default);
     Task<SupportTicketDto> GetTicketByIdAsync(Guid userId, Guid ticketId, CancellationToken cancellationToken = default);
     Task<SupportTicketMessageDto> AddMessageAsync(Guid userId, Guid ticketId, AddTicketMessageRequest request, CancellationToken cancellationToken = default);
     Task<SupportTicketDto> UpdateTicketStatusAsync(Guid userId, Guid ticketId, UpdateTicketStatusRequest request, CancellationToken cancellationToken = default);
     Task<SupportTicketDto> AssignTicketAsync(Guid ticketId, AssignTicketRequest request, CancellationToken cancellationToken = default);
     Task<SupportTicketDto> UnassignTicketAsync(Guid ticketId, CancellationToken cancellationToken = default);
+    Task DeleteMessageAsync(Guid userId, Guid ticketId, Guid messageId, CancellationToken cancellationToken = default);
 }
 
 public interface IReportService
@@ -179,7 +182,7 @@ public interface IDashboardService
 {
     Task<CustomerDashboardDto> GetCustomerDashboardAsync(Guid customerId, CancellationToken cancellationToken = default);
     Task<ProfessionalDashboardDto> GetProfessionalDashboardAsync(Guid userId, CancellationToken cancellationToken = default);
-    Task<OperatorDashboardDto> GetOperatorDashboardAsync(CancellationToken cancellationToken = default);
+    Task<OperatorDashboardDto> GetOperatorDashboardAsync(Guid? operatorId = null, CancellationToken cancellationToken = default);
     Task<AdminDashboardDto> GetAdminDashboardAsync(CancellationToken cancellationToken = default);
 }
 
@@ -190,7 +193,7 @@ public interface IAdminService
     Task UpdateUserStatusAsync(Guid targetUserId, UpdateUserStatusRequest request, CancellationToken cancellationToken = default);
     Task<PagedResult<ProfessionalVerificationDto>> GetVerificationsAsync(VerificationStatus? status, PaginationParams pagination, CancellationToken cancellationToken = default);
     Task<ProfessionalVerificationDto> ReviewVerificationAsync(Guid adminId, Guid verificationId, ReviewVerificationRequest request, CancellationToken cancellationToken = default);
-    Task<PagedResult<AuditLogDto>> GetAuditLogsAsync(string? userEmail, string? entityName, PaginationParams pagination, CancellationToken cancellationToken = default);
+    Task<PagedResult<AuditLogDto>> GetAuditLogsAsync(Guid? userId, string? entityName, PaginationParams pagination, CancellationToken cancellationToken = default);
     Task<List<PlatformSettingDto>> GetSettingsAsync(CancellationToken cancellationToken = default);
     Task<PlatformSettingDto> UpdateSettingAsync(string key, UpdatePlatformSettingRequest request, CancellationToken cancellationToken = default);
 }

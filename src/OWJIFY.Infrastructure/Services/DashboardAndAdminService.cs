@@ -198,12 +198,21 @@ public class DashboardService : IDashboardService
         };
     }
 
-    public async Task<OperatorDashboardDto> GetOperatorDashboardAsync(CancellationToken cancellationToken = default)
+    public async Task<OperatorDashboardDto> GetOperatorDashboardAsync(Guid? operatorId = null, CancellationToken cancellationToken = default)
     {
-        var assignedTickets = await _context.SupportTickets.CountAsync(t => t.AssignedOperatorId != null && t.Status != TicketStatus.Closed, cancellationToken);
-        var openTickets = await _context.SupportTickets.CountAsync(t => t.Status == TicketStatus.Open || t.Status == TicketStatus.InProgress, cancellationToken);
+        var assignedTicketsQuery = _context.SupportTickets.Where(t => t.AssignedOperatorId != null && t.Status != TicketStatus.Closed);
+        var openTicketsQuery = _context.SupportTickets.Where(t => t.Status == TicketStatus.Open || t.Status == TicketStatus.InProgress);
+
+        if (operatorId.HasValue && operatorId.Value != Guid.Empty)
+        {
+            assignedTicketsQuery = assignedTicketsQuery.Where(t => t.AssignedOperatorId == operatorId.Value);
+            openTicketsQuery = openTicketsQuery.Where(t => t.AssignedOperatorId == operatorId.Value || t.AssignedOperatorId == null);
+        }
+
+        var assignedTickets = await assignedTicketsQuery.CountAsync(cancellationToken);
+        var openTickets = await openTicketsQuery.CountAsync(cancellationToken);
         var pendingReports = await _context.Reports.CountAsync(r => r.Status == ReportStatus.Pending, cancellationToken);
-        var resolvedTickets = await _context.SupportTickets.CountAsync(t => t.Status == TicketStatus.Resolved || t.Status == TicketStatus.Closed, cancellationToken);
+        var resolvedTickets = await _context.SupportTickets.CountAsync(t => (operatorId.HasValue ? t.AssignedOperatorId == operatorId.Value : true) && (t.Status == TicketStatus.Resolved || t.Status == TicketStatus.Closed), cancellationToken);
         var totalModeratedReports = await _context.Reports.CountAsync(r => r.Status == ReportStatus.Resolved || r.Status == ReportStatus.Rejected, cancellationToken);
 
         return new OperatorDashboardDto
@@ -424,7 +433,7 @@ public class AdminService : IAdminService
         };
     }
 
-    public async Task<PagedResult<AuditLogDto>> GetAuditLogsAsync(string? userId, string? entityName, PaginationParams pagination, CancellationToken cancellationToken = default)
+    public async Task<PagedResult<AuditLogDto>> GetAuditLogsAsync(Guid? userId, string? entityName, PaginationParams pagination, CancellationToken cancellationToken = default)
     {
         var (items, total) = await _auditRepo.GetPagedLogsAsync(userId, entityName, pagination.PageNumber, pagination.PageSize, cancellationToken);
 

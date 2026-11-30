@@ -567,7 +567,16 @@ public class AuthService : IAuthService
             throw new NotFoundException(nameof(ApplicationUser), userId);
         }
 
-        return MapToUserProfileDto(user);
+        var roles = await _userManager.GetRolesAsync(user);
+        var primaryRole = roles.FirstOrDefault();
+        var dto = MapToUserProfileDto(user);
+
+        if (!string.IsNullOrEmpty(primaryRole) && Enum.TryParse<UserRole>(primaryRole, true, out var parsedRole))
+        {
+            dto.AccountType = parsedRole;
+        }
+
+        return dto;
     }
 
     private async Task<RefreshToken> CreateRefreshTokenAsync(Guid userId, string jwtId, CancellationToken cancellationToken, int days = 7)
