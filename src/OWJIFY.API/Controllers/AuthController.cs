@@ -67,7 +67,7 @@ public class AuthController : BaseApiController
     public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request, CancellationToken cancellationToken)
     {
         await _authService.ForgotPasswordAsync(request, cancellationToken);
-        return OkResponse("If the email exists, a password reset instruction has been sent.");
+        return OkResponse("A temporary password has been sent to your email.");
     }
 
     [HttpPost("reset-password")]

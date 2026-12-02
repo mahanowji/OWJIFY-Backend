@@ -420,16 +420,35 @@ public class AuthService : IAuthService
 
     public async Task ForgotPasswordAsync(ForgotPasswordRequest request, CancellationToken cancellationToken = default)
     {
-        var user = await _userManager.FindByEmailAsync(request.Email);
+        var email = request.Email.Trim();
+        var user = await _userManager.FindByEmailAsync(email);
         if (user == null)
         {
-            // Do not reveal whether user exists for security
-            return;
+            throw new NotFoundException("No account found with this email address.");
         }
 
-        var token = await _userManager.GeneratePasswordResetTokenAsync(user);
-        // In dev/prod, send email with reset link or token
-        await _auditLogService.LogAsync(user.Id, user.Email, "ForgotPasswordRequested", nameof(ApplicationUser), user.Id.ToString());
+        var tempPassword = $"Owjify@{RandomNumberGenerator.GetInt32(100000, 1000000)}";
+
+        var resetToken = await _userManager.GeneratePasswordResetTokenAsync(user);
+        var resetResult = await _userManager.ResetPasswordAsync(user, resetToken, tempPassword);
+        if (!resetResult.Succeeded)
+        {
+            await _userManager.RemovePasswordAsync(user);
+            var addResult = await _userManager.AddPasswordAsync(user, tempPassword);
+            if (!addResult.Succeeded)
+            {
+                var errors = string.Join(", ", addResult.Errors.Select(e => e.Description));
+                throw new BadRequestException($"Failed to update password: {errors}");
+            }
+        }
+
+        await _emailService.SendEmailConfirmationAsync(
+            user.Email!,
+            "OWJIFY - Temporary Password",
+            $"Hello {user.FullName},\n\nYour temporary password for OWJIFY is:\n\n{tempPassword}\n\nPlease use this temporary password to log in to your account. After logging in, you can update your password from your account profile settings.\n\nBest regards,\nOWJIFY Team",
+            cancellationToken);
+
+        await _auditLogService.LogAsync(user.Id, user.Email, "ForgotPasswordReset", nameof(ApplicationUser), user.Id.ToString(), "Temporary password generated and sent via email.");
     }
 
     public async Task ResetPasswordAsync(ResetPasswordRequest request, CancellationToken cancellationToken = default)
