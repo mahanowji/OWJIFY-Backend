@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using OWJIFY.Application.Common;
 using OWJIFY.Application.Common.Exceptions;
 using OWJIFY.Application.DTOs.Advertisements;
@@ -144,169 +145,137 @@ public class AdvertisementService : IAdvertisementService
         UpdateAdvertisementRequest request,
         CancellationToken cancellationToken = default)
     {
+        var ad = await _context.Advertisements
+            .Include(a => a.ProfessionalProfile)
+            .Include(a => a.Images)
+            .Include(a => a.Skills)
+            .FirstOrDefaultAsync(a => a.Id == advertisementId, cancellationToken);
+
+        if (ad == null)
+            throw new NotFoundException(nameof(Advertisement), advertisementId);
+
+        // Security check: must own or be admin
+        var isOwner = ad.ProfessionalProfile?.UserId == userId;
+        var isAdmin = await _context.UserRoles.AnyAsync(
+            ur => ur.UserId == userId && _context.Roles.Any(r => r.Id == ur.RoleId && r.Name == UserRole.Admin.ToString()),
+            cancellationToken);
+
+        if (!isOwner && !isAdmin)
+            throw new ForbiddenException("You are not authorized to update this advertisement.");
+
+        // Business rule: Once an ad is PendingReview, owner cannot edit until reviewed.
+        // When owner edits a Published, Rejected, or Draft ad, it is resubmitted to support for review.
+        if (isOwner && !isAdmin)
+        {
+            if (ad.Status == AdvertisementStatus.PendingReview)
+            {
+                throw new BadRequestException("This advertisement is currently under support review and cannot be modified until the review is complete.");
+            }
+
+            ad.Status = AdvertisementStatus.PendingReview;
+            ad.RejectionReason = null; // Clear previous rejection note upon resubmission
+        }
+        else if (isAdmin)
+        {
+            ad.Status = request.Status;
+        }
+
+        // Basic information update
+        ad.Title = request.Title.Trim();
+        if (!string.IsNullOrWhiteSpace(request.Slug))
+            ad.Slug = request.Slug.Trim().ToLower().Replace(" ", "-");
+        ad.Description = request.Description;
+        ad.CategoryId = request.CategoryId;
+        ad.Price = request.Price;
+        ad.PriceType = request.PriceType;
+        ad.Location = request.Location;
+        ad.UpdatedAt = DateTime.UtcNow;
+
+        // 1. Synchronize Images safely (in-place diffing)
+        if (request.ImageUrls != null)
+        {
+            var newUrls = request.ImageUrls
+                .Where(u => !string.IsNullOrWhiteSpace(u))
+                .Distinct()
+                .ToList();
+
+            // الف) حذف عکس‌های حذف‌شده از هم کالکشن محلی و هم کانتکست EF Core
+            var imagesToRemove = ad.Images.Where(img => !newUrls.Contains(img.ImageUrl)).ToList();
+            foreach (var img in imagesToRemove)
+            {
+                ad.Images.Remove(img);
+                _context.AdvertisementImages.Remove(img);
+            }
+
+            // ب) به‌روزرسانی عکس‌های موجود و افزودن موارد جدید با ID معتبر
+            int order = 0;
+            foreach (var url in newUrls)
+            {
+                var existing = ad.Images.FirstOrDefault(img => img.ImageUrl == url);
+                if (existing != null)
+                {
+                    existing.DisplayOrder = order;
+                    existing.IsPrimary = (order == 0);
+                    existing.UpdatedAt = DateTime.UtcNow;
+                }
+                else
+                {
+                    ad.Images.Add(new AdvertisementImage
+                    {
+                        Id = Guid.NewGuid(),
+                        AdvertisementId = ad.Id,
+                        ImageUrl = url,
+                        IsPrimary = (order == 0),
+                        DisplayOrder = order,
+                        CreatedAt = DateTime.UtcNow
+                    });
+                }
+                order++;
+            }
+        }
+
+        // 2. Synchronize Skills safely (composite key handling)
+        if (request.SkillIds != null)
+        {
+            var newSkillIds = request.SkillIds.Distinct().ToList();
+
+            // الف) حذف مهارت‌های تیک‌برداشته‌شده از هر دو مرجع
+            var skillsToRemove = ad.Skills.Where(s => !newSkillIds.Contains(s.SkillId)).ToList();
+            foreach (var s in skillsToRemove)
+            {
+                ad.Skills.Remove(s);
+                _context.AdvertisementSkills.Remove(s);
+            }
+
+            // ب) اضافه کردن مهارت‌های جدیدی که قبلاً ثبت نشده‌اند
+            var existingSkillIds = ad.Skills.Select(s => s.SkillId).ToHashSet();
+            foreach (var sId in newSkillIds)
+            {
+                if (!existingSkillIds.Contains(sId))
+                {
+                    ad.Skills.Add(new AdvertisementSkill
+                    {
+                        AdvertisementId = ad.Id,
+                        SkillId = sId
+                    });
+                }
+            }
+        }
+
         try
         {
-            var ad = await _context.Advertisements
-                .Include(a => a.ProfessionalProfile)
-                .Include(a => a.Images)
-                .Include(a => a.Skills)
-                .FirstOrDefaultAsync(a => a.Id == advertisementId, cancellationToken);
-
-            if (ad == null)
-                throw new NotFoundException(nameof(Advertisement), advertisementId);
-
-            // Security check: must own or be admin
-            var isOwner = ad.ProfessionalProfile?.UserId == userId;
-
-            var isAdmin = await _context.UserRoles.AnyAsync(
-                ur => ur.UserId == userId &&
-                      _context.Roles.Any(r =>
-                          r.Id == ur.RoleId &&
-                          r.Name == UserRole.Admin.ToString()),
-                cancellationToken);
-
-            if (!isOwner && !isAdmin)
-                throw new ForbiddenException(
-                    "You are not authorized to update this advertisement.");
-
-            // Business rules
-            if (isOwner && !isAdmin)
-            {
-                if (ad.Status == AdvertisementStatus.PendingReview)
-                {
-                    throw new BadRequestException(
-                        "This advertisement is currently under support review and cannot be modified until the review is complete.");
-                }
-
-                ad.Status = AdvertisementStatus.PendingReview;
-                ad.RejectionReason = null;
-            }
-            else if (isAdmin)
-            {
-                ad.Status = request.Status;
-            }
-
-            // Update basic information
-            ad.Title = request.Title.Trim();
-
-            if (!string.IsNullOrWhiteSpace(request.Slug))
-                ad.Slug = request.Slug.Trim().ToLower().Replace(" ", "-");
-
-            ad.Description = request.Description;
-            ad.CategoryId = request.CategoryId;
-            ad.Price = request.Price;
-            ad.PriceType = request.PriceType;
-            ad.Location = request.Location;
-            ad.UpdatedAt = DateTime.UtcNow;
-
-            // Update Images
-            // Update Images (in-place synchronization avoids concurrency/change-tracker conflicts)
-            if (request.ImageUrls != null)
-            {
-                var newUrls = request.ImageUrls.Where(u => !string.IsNullOrWhiteSpace(u)).ToList();
-
-                // 1. حذف مواردی که کاربر از لیست پاک کرده است
-                var imagesToRemove = ad.Images
-                    .Where(img => !newUrls.Contains(img.ImageUrl))
-                    .ToList();
-
-                foreach (var img in imagesToRemove)
-                {
-                    _context.AdvertisementImages.Remove(img);
-                }
-
-                // 2. به‌روزرسانی ترتیب و کاور برای عکس‌های موجود، و افزودن عکس‌های جدید
-                int order = 0;
-                foreach (var url in newUrls)
-                {
-                    var existing = ad.Images.FirstOrDefault(img => img.ImageUrl == url);
-                    if (existing != null)
-                    {
-                        existing.DisplayOrder = order;
-                        existing.IsPrimary = (order == 0);
-                    }
-                    else
-                    {
-                        ad.Images.Add(new AdvertisementImage
-                        {
-                            AdvertisementId = ad.Id,
-                            ImageUrl = url,
-                            IsPrimary = (order == 0),
-                            DisplayOrder = order
-                        });
-                    }
-                    order++;
-                }
-            }
-
-            // Update Skills (in-place synchronization avoids composite key collisions)
-            if (request.SkillIds != null)
-            {
-                var newSkillIds = request.SkillIds.Distinct().ToList();
-
-                // 1. Remove skills no longer selected
-                var skillsToRemove = ad.Skills
-                    .Where(s => !newSkillIds.Contains(s.SkillId))
-                    .ToList();
-
-                foreach (var s in skillsToRemove)
-                {
-                    ad.Skills.Remove(s);
-                    _context.AdvertisementSkills.Remove(s);
-                }
-
-                // 2. Add newly selected skills that aren't already attached
-                var existingSkillIds = ad.Skills.Select(s => s.SkillId).ToHashSet();
-                foreach (var sId in newSkillIds)
-                {
-                    if (!existingSkillIds.Contains(sId))
-                    {
-                        ad.Skills.Add(new AdvertisementSkill
-                        {
-                            AdvertisementId = ad.Id,
-                            SkillId = sId
-                        });
-                    }
-                }
-            }
-
             await _context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            var entityNames = string.Join(", ", ex.Entries.Select(e => $"{e.Metadata.ClrType.Name} ({e.State})"));
 
-            await _auditLogService.LogAsync(
-                userId,
-                null,
-                "UpdateAdvertisement",
-                nameof(Advertisement),
-                ad.Id.ToString());
+            throw new BadRequestException($"Concurrency error: One or more records were modified concurrently ({entityNames}). Please refresh and try again.");
+        }
 
-            return await GetAdvertisementByIdAsync(ad.Id, cancellationToken);
-        }
-        catch (NotFoundException)
-        {
-            throw;
-        }
-        catch (ForbiddenException)
-        {
-            throw;
-        }
-        catch (BadRequestException)
-        {
-            throw;
-        }
-        catch (OperationCanceledException)
-        {
-            throw;
-        }
-        catch (Exception ex)
-        {
-            // Log exception
-            // _logger.LogError(ex,
-            //     "Error updating advertisement {AdvertisementId} for user {UserId}",
-            //     advertisementId, userId);
+        await _auditLogService.LogAsync(userId, null, "UpdateAdvertisement", nameof(Advertisement), ad.Id.ToString());
 
-            throw new Exception(
-                "An error occurred while updating the advertisement.", ex);
-        }
+        return await GetAdvertisementByIdAsync(ad.Id, cancellationToken);
     }
 
     public async Task DeleteAdvertisementAsync(Guid userId, Guid advertisementId, CancellationToken cancellationToken = default)
