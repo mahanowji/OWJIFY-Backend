@@ -138,6 +138,7 @@ public class AdvertisementConfiguration : IEntityTypeConfiguration<Advertisement
         builder.Property(a => a.Description).HasMaxLength(4000).IsRequired();
         builder.Property(a => a.Price).HasColumnType("decimal(18,2)");
         builder.Property(a => a.Location).HasMaxLength(200);
+        builder.Property(a => a.RejectionReason).HasMaxLength(1000).IsRequired(false);
 
         builder.HasIndex(a => a.Slug).IsUnique();
 

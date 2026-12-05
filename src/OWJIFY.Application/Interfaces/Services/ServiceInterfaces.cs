@@ -102,7 +102,7 @@ public interface IAdvertisementService
     Task<AdvertisementDetailDto> CreateAdvertisementAsync(Guid userId, CreateAdvertisementRequest request, CancellationToken cancellationToken = default);
     Task<AdvertisementDetailDto> UpdateAdvertisementAsync(Guid userId, Guid advertisementId, UpdateAdvertisementRequest request, CancellationToken cancellationToken = default);
     Task DeleteAdvertisementAsync(Guid userId, Guid advertisementId, CancellationToken cancellationToken = default);
-    Task ChangeAdvertisementStatusAsync(Guid userId, Guid advertisementId, AdvertisementStatus newStatus, CancellationToken cancellationToken = default);
+    Task ChangeAdvertisementStatusAsync(Guid userId, Guid advertisementId, AdvertisementStatus newStatus, string? rejectionReason = null, CancellationToken cancellationToken = default);
 }
 
 public interface IFavoriteService

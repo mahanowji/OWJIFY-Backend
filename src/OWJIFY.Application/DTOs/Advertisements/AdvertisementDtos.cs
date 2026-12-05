@@ -21,6 +21,7 @@ public class AdvertisementDto
     public PriceType PriceType { get; set; }
     public string? Location { get; set; }
     public AdvertisementStatus Status { get; set; }
+    public string? RejectionReason { get; set; }
     public int ViewsCount { get; set; }
     public bool IsFeatured { get; set; }
     public DateTime CreatedAt { get; set; }
@@ -74,6 +75,12 @@ public class UpdateAdvertisementRequest
     public AdvertisementStatus Status { get; set; }
     public List<string>? ImageUrls { get; set; }
     public List<Guid>? SkillIds { get; set; }
+}
+
+public class ChangeAdvertisementStatusRequest
+{
+    public AdvertisementStatus Status { get; set; }
+    public string? RejectionReason { get; set; }
 }
 
 public class AdvertisementFilterParams : PaginationParams

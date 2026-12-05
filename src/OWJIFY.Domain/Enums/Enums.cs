@@ -21,7 +21,9 @@ public enum AdvertisementStatus
     Draft = 0,
     Published = 1,
     Archived = 2,
-    Suspended = 3
+    Suspended = 3,
+    PendingReview = 4,
+    Rejected = 5
 }
 
 public enum RequestStatus

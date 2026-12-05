@@ -103,7 +103,7 @@ public class AdvertisementService : IAdvertisementService
             Price = request.Price,
             PriceType = request.PriceType,
             Location = request.Location,
-            Status = AdvertisementStatus.Published, // Default to published for convenience
+            Status = AdvertisementStatus.PendingReview, // Submitted for review by support/admin
             ViewsCount = 0,
             CreatedAt = DateTime.UtcNow
         };
@@ -138,64 +138,175 @@ public class AdvertisementService : IAdvertisementService
         return await GetAdvertisementByIdAsync(ad.Id, cancellationToken);
     }
 
-    public async Task<AdvertisementDetailDto> UpdateAdvertisementAsync(Guid userId, Guid advertisementId, UpdateAdvertisementRequest request, CancellationToken cancellationToken = default)
+    public async Task<AdvertisementDetailDto> UpdateAdvertisementAsync(
+        Guid userId,
+        Guid advertisementId,
+        UpdateAdvertisementRequest request,
+        CancellationToken cancellationToken = default)
     {
-        var ad = await _context.Advertisements
-            .Include(a => a.ProfessionalProfile)
-            .Include(a => a.Images)
-            .Include(a => a.Skills)
-            .FirstOrDefaultAsync(a => a.Id == advertisementId, cancellationToken);
-
-        if (ad == null)
-            throw new NotFoundException(nameof(Advertisement), advertisementId);
-
-        // Security check: must own or be admin
-        var isOwner = ad.ProfessionalProfile?.UserId == userId;
-        var isAdmin = await _context.UserRoles.AnyAsync(ur => ur.UserId == userId && _context.Roles.Any(r => r.Id == ur.RoleId && r.Name == UserRole.Admin.ToString()), cancellationToken);
-
-        if (!isOwner && !isAdmin)
-            throw new ForbiddenException("You are not authorized to update this advertisement.");
-
-        ad.Title = request.Title.Trim();
-        if (!string.IsNullOrWhiteSpace(request.Slug))
-            ad.Slug = request.Slug.Trim().ToLower().Replace(" ", "-");
-        ad.Description = request.Description;
-        ad.CategoryId = request.CategoryId;
-        ad.Price = request.Price;
-        ad.PriceType = request.PriceType;
-        ad.Location = request.Location;
-        ad.Status = request.Status;
-
-        // Update Images
-        if (request.ImageUrls != null)
+        try
         {
-            _context.AdvertisementImages.RemoveRange(ad.Images);
-            int order = 0;
-            foreach (var img in request.ImageUrls.Where(u => !string.IsNullOrWhiteSpace(u)))
+            var ad = await _context.Advertisements
+                .Include(a => a.ProfessionalProfile)
+                .Include(a => a.Images)
+                .Include(a => a.Skills)
+                .FirstOrDefaultAsync(a => a.Id == advertisementId, cancellationToken);
+
+            if (ad == null)
+                throw new NotFoundException(nameof(Advertisement), advertisementId);
+
+            // Security check: must own or be admin
+            var isOwner = ad.ProfessionalProfile?.UserId == userId;
+
+            var isAdmin = await _context.UserRoles.AnyAsync(
+                ur => ur.UserId == userId &&
+                      _context.Roles.Any(r =>
+                          r.Id == ur.RoleId &&
+                          r.Name == UserRole.Admin.ToString()),
+                cancellationToken);
+
+            if (!isOwner && !isAdmin)
+                throw new ForbiddenException(
+                    "You are not authorized to update this advertisement.");
+
+            // Business rules
+            if (isOwner && !isAdmin)
             {
-                ad.Images.Add(new AdvertisementImage
+                if (ad.Status == AdvertisementStatus.PendingReview)
                 {
-                    ImageUrl = img,
-                    IsPrimary = order == 0,
-                    DisplayOrder = order++
-                });
-            }
-        }
+                    throw new BadRequestException(
+                        "This advertisement is currently under support review and cannot be modified until the review is complete.");
+                }
 
-        // Update Skills
-        if (request.SkillIds != null)
-        {
-            _context.AdvertisementSkills.RemoveRange(ad.Skills);
-            foreach (var sId in request.SkillIds.Distinct())
+                ad.Status = AdvertisementStatus.PendingReview;
+                ad.RejectionReason = null;
+            }
+            else if (isAdmin)
             {
-                ad.Skills.Add(new AdvertisementSkill { SkillId = sId });
+                ad.Status = request.Status;
             }
+
+            // Update basic information
+            ad.Title = request.Title.Trim();
+
+            if (!string.IsNullOrWhiteSpace(request.Slug))
+                ad.Slug = request.Slug.Trim().ToLower().Replace(" ", "-");
+
+            ad.Description = request.Description;
+            ad.CategoryId = request.CategoryId;
+            ad.Price = request.Price;
+            ad.PriceType = request.PriceType;
+            ad.Location = request.Location;
+            ad.UpdatedAt = DateTime.UtcNow;
+
+            // Update Images
+            // Update Images (in-place synchronization avoids concurrency/change-tracker conflicts)
+            if (request.ImageUrls != null)
+            {
+                var newUrls = request.ImageUrls.Where(u => !string.IsNullOrWhiteSpace(u)).ToList();
+
+                // 1. حذف مواردی که کاربر از لیست پاک کرده است
+                var imagesToRemove = ad.Images
+                    .Where(img => !newUrls.Contains(img.ImageUrl))
+                    .ToList();
+
+                foreach (var img in imagesToRemove)
+                {
+                    _context.AdvertisementImages.Remove(img);
+                }
+
+                // 2. به‌روزرسانی ترتیب و کاور برای عکس‌های موجود، و افزودن عکس‌های جدید
+                int order = 0;
+                foreach (var url in newUrls)
+                {
+                    var existing = ad.Images.FirstOrDefault(img => img.ImageUrl == url);
+                    if (existing != null)
+                    {
+                        existing.DisplayOrder = order;
+                        existing.IsPrimary = (order == 0);
+                    }
+                    else
+                    {
+                        ad.Images.Add(new AdvertisementImage
+                        {
+                            AdvertisementId = ad.Id,
+                            ImageUrl = url,
+                            IsPrimary = (order == 0),
+                            DisplayOrder = order
+                        });
+                    }
+                    order++;
+                }
+            }
+
+            // Update Skills (in-place synchronization avoids composite key collisions)
+            if (request.SkillIds != null)
+            {
+                var newSkillIds = request.SkillIds.Distinct().ToList();
+
+                // 1. Remove skills no longer selected
+                var skillsToRemove = ad.Skills
+                    .Where(s => !newSkillIds.Contains(s.SkillId))
+                    .ToList();
+
+                foreach (var s in skillsToRemove)
+                {
+                    ad.Skills.Remove(s);
+                    _context.AdvertisementSkills.Remove(s);
+                }
+
+                // 2. Add newly selected skills that aren't already attached
+                var existingSkillIds = ad.Skills.Select(s => s.SkillId).ToHashSet();
+                foreach (var sId in newSkillIds)
+                {
+                    if (!existingSkillIds.Contains(sId))
+                    {
+                        ad.Skills.Add(new AdvertisementSkill
+                        {
+                            AdvertisementId = ad.Id,
+                            SkillId = sId
+                        });
+                    }
+                }
+            }
+
+            await _context.SaveChangesAsync(cancellationToken);
+
+            await _auditLogService.LogAsync(
+                userId,
+                null,
+                "UpdateAdvertisement",
+                nameof(Advertisement),
+                ad.Id.ToString());
+
+            return await GetAdvertisementByIdAsync(ad.Id, cancellationToken);
         }
+        catch (NotFoundException)
+        {
+            throw;
+        }
+        catch (ForbiddenException)
+        {
+            throw;
+        }
+        catch (BadRequestException)
+        {
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // Log exception
+            // _logger.LogError(ex,
+            //     "Error updating advertisement {AdvertisementId} for user {UserId}",
+            //     advertisementId, userId);
 
-        await _context.SaveChangesAsync(cancellationToken);
-        await _auditLogService.LogAsync(userId, null, "UpdateAdvertisement", nameof(Advertisement), ad.Id.ToString());
-
-        return await GetAdvertisementByIdAsync(ad.Id, cancellationToken);
+            throw new Exception(
+                "An error occurred while updating the advertisement.", ex);
+        }
     }
 
     public async Task DeleteAdvertisementAsync(Guid userId, Guid advertisementId, CancellationToken cancellationToken = default)
@@ -218,7 +329,7 @@ public class AdvertisementService : IAdvertisementService
         await _auditLogService.LogAsync(userId, null, "DeleteAdvertisement", nameof(Advertisement), advertisementId.ToString());
     }
 
-    public async Task ChangeAdvertisementStatusAsync(Guid userId, Guid advertisementId, AdvertisementStatus newStatus, CancellationToken cancellationToken = default)
+    public async Task ChangeAdvertisementStatusAsync(Guid userId, Guid advertisementId, AdvertisementStatus newStatus, string? rejectionReason = null, CancellationToken cancellationToken = default)
     {
         var ad = await _context.Advertisements
             .Include(a => a.ProfessionalProfile)
@@ -228,13 +339,25 @@ public class AdvertisementService : IAdvertisementService
             throw new NotFoundException(nameof(Advertisement), advertisementId);
 
         var isOwner = ad.ProfessionalProfile?.UserId == userId;
-        var isAdmin = await _context.UserRoles.AnyAsync(ur => ur.UserId == userId && _context.Roles.Any(r => r.Id == ur.RoleId && r.Name == UserRole.Admin.ToString()), cancellationToken);
+        var isStaff = await _context.UserRoles.AnyAsync(ur => ur.UserId == userId && _context.Roles.Any(r => r.Id == ur.RoleId && (r.Name == UserRole.Admin.ToString() || r.Name == UserRole.Operator.ToString())), cancellationToken);
 
-        if (!isOwner && !isAdmin)
+        if (!isOwner && !isStaff)
             throw new ForbiddenException("You are not authorized to update this advertisement's status.");
 
         ad.Status = newStatus;
+        if (newStatus == AdvertisementStatus.Rejected)
+        {
+            ad.RejectionReason = rejectionReason;
+        }
+        else if (newStatus == AdvertisementStatus.Published)
+        {
+            ad.RejectionReason = null;
+        }
+
+        ad.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync(cancellationToken);
+
+        await _auditLogService.LogAsync(userId, null, "ChangeAdvertisementStatus", nameof(Advertisement), ad.Id.ToString(), $"Status changed to {newStatus}{(string.IsNullOrWhiteSpace(rejectionReason) ? "" : $" - Reason: {rejectionReason}")}");
     }
 
     private static AdvertisementDto MapToSummaryDto(Advertisement a)
@@ -255,6 +378,7 @@ public class AdvertisementService : IAdvertisementService
             PriceType = a.PriceType,
             Location = a.Location,
             Status = a.Status,
+            RejectionReason = a.RejectionReason,
             ViewsCount = a.ViewsCount,
             IsFeatured = a.IsFeatured,
             CreatedAt = a.CreatedAt,
@@ -283,6 +407,7 @@ public class AdvertisementService : IAdvertisementService
             PriceType = summary.PriceType,
             Location = summary.Location,
             Status = summary.Status,
+            RejectionReason = summary.RejectionReason,
             ViewsCount = summary.ViewsCount,
             IsFeatured = summary.IsFeatured,
             CreatedAt = summary.CreatedAt,

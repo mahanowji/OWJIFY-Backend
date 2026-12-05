@@ -27,9 +27,11 @@ public class ProfessionalDashboardDto
     public string FullName { get; set; } = string.Empty;
     public string? ProfessionalHeadline { get; set; }
     public string? AvatarUrl { get; set; }
+    public VerificationStatus VerificationStatus { get; set; }
     public int ProfileCompletionPercentage { get; set; }
     public int TotalAdvertisements { get; set; }
     public int PublishedAdvertisements { get; set; }
+    public int PendingAdvertisements { get; set; }
     public int PendingRequests { get; set; }
     public int AcceptedRequests { get; set; }
     public int CompletedJobs { get; set; }

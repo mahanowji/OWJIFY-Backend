@@ -127,6 +127,7 @@ public class DashboardService : IDashboardService
         var adsQuery = _context.Advertisements.Where(a => a.ProfessionalProfileId == pro.Id);
         var totalAds = await adsQuery.CountAsync(cancellationToken);
         var publishedAds = await adsQuery.CountAsync(a => a.Status == AdvertisementStatus.Published, cancellationToken);
+        var pendingAds = await adsQuery.CountAsync(a => a.Status == AdvertisementStatus.PendingReview, cancellationToken);
 
         var reqQuery = _context.ServiceRequests.Where(r => r.ProfessionalProfileId == pro.Id);
         var pendingReq = await reqQuery.CountAsync(r => r.Status == RequestStatus.Pending, cancellationToken);
@@ -184,9 +185,11 @@ public class DashboardService : IDashboardService
             FullName = user.FullName,
             ProfessionalHeadline = pro.ProfessionalHeadline,
             AvatarUrl = user.AvatarUrl,
+            VerificationStatus = pro.VerificationStatus,
             ProfileCompletionPercentage = completionScore,
             TotalAdvertisements = totalAds,
             PublishedAdvertisements = publishedAds,
+            PendingAdvertisements = pendingAds,
             PendingRequests = pendingReq,
             AcceptedRequests = acceptedReq,
             CompletedJobs = pro.CompletedJobs,

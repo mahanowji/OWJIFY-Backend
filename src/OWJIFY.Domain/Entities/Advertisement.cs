@@ -16,6 +16,7 @@ public class Advertisement : BaseEntity
     public PriceType PriceType { get; set; } = PriceType.Fixed;
     public string? Location { get; set; }
     public AdvertisementStatus Status { get; set; } = AdvertisementStatus.Draft;
+    public string? RejectionReason { get; set; }
     public int ViewsCount { get; set; } = 0;
     public bool IsFeatured { get; set; } = false;
 

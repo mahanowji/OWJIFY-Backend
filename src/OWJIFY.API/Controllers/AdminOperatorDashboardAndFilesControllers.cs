@@ -36,9 +36,9 @@ public class DashboardController : BaseApiController
 
     [Authorize(Roles = "Operator,Admin")]
     [HttpGet("operator")]
-    public async Task<IActionResult> GetOperatorDashboard(Guid? OperatorGuid, CancellationToken cancellationToken)
+    public async Task<IActionResult> GetOperatorDashboard(Guid? OperatorId, CancellationToken cancellationToken)
     {
-        var data = await _dashboardService.GetOperatorDashboardAsync(OperatorGuid, cancellationToken);
+        var data = await _dashboardService.GetOperatorDashboardAsync(OperatorId, cancellationToken);
         return OkResponse(data);
     }
 

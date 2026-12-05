@@ -80,9 +80,9 @@ public class AdvertisementsController : BaseApiController
 
     [Authorize]
     [HttpPatch("{id:guid}/status")]
-    public async Task<IActionResult> ChangeStatus(Guid id, [FromBody] AdvertisementStatus status, CancellationToken cancellationToken)
+    public async Task<IActionResult> ChangeStatus(Guid id, [FromBody] ChangeAdvertisementStatusRequest request, CancellationToken cancellationToken)
     {
-        await _adService.ChangeAdvertisementStatusAsync(CurrentUserId, id, status, cancellationToken);
+        await _adService.ChangeAdvertisementStatusAsync(CurrentUserId, id, request.Status, request.RejectionReason, cancellationToken);
         return OkResponse("Advertisement status updated successfully.");
     }
 }

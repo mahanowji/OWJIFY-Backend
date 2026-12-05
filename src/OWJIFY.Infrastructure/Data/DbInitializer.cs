@@ -1,3 +1,7 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using OWJIFY.Domain.Entities;
@@ -16,6 +20,24 @@ public static class DbInitializer
         if (context.Database.IsRelational())
         {
             await context.Database.MigrateAsync();
+
+            try
+            {
+                // Auto-repair missing RejectionReason column if database was initialized before this property was added
+                await context.Database.ExecuteSqlRawAsync(@"
+                    IF EXISTS (SELECT * FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_NAME = 'Advertisements')
+                    BEGIN
+                        IF NOT EXISTS (SELECT * FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_NAME = 'Advertisements' AND COLUMN_NAME = 'RejectionReason')
+                        BEGIN
+                            ALTER TABLE [Advertisements] ADD [RejectionReason] nvarchar(1000) NULL;
+                        END
+                    END
+                ");
+            }
+            catch
+            {
+                // Ignore for non-SQL Server providers or in-memory test databases
+            }
         }
         else
         {
