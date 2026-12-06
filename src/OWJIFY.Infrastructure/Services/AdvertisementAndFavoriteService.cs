@@ -4,7 +4,6 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 using OWJIFY.Application.Common;
 using OWJIFY.Application.Common.Exceptions;
 using OWJIFY.Application.DTOs.Advertisements;
@@ -139,11 +138,7 @@ public class AdvertisementService : IAdvertisementService
         return await GetAdvertisementByIdAsync(ad.Id, cancellationToken);
     }
 
-    public async Task<AdvertisementDetailDto> UpdateAdvertisementAsync(
-        Guid userId,
-        Guid advertisementId,
-        UpdateAdvertisementRequest request,
-        CancellationToken cancellationToken = default)
+    public async Task<AdvertisementDetailDto> UpdateAdvertisementAsync(Guid userId, Guid advertisementId, UpdateAdvertisementRequest request, CancellationToken cancellationToken = default)
     {
         var ad = await _context.Advertisements
             .Include(a => a.ProfessionalProfile)
@@ -156,15 +151,13 @@ public class AdvertisementService : IAdvertisementService
 
         // Security check: must own or be admin
         var isOwner = ad.ProfessionalProfile?.UserId == userId;
-        var isAdmin = await _context.UserRoles.AnyAsync(
-            ur => ur.UserId == userId && _context.Roles.Any(r => r.Id == ur.RoleId && r.Name == UserRole.Admin.ToString()),
-            cancellationToken);
+        var isAdmin = await _context.UserRoles.AnyAsync(ur => ur.UserId == userId && _context.Roles.Any(r => r.Id == ur.RoleId && r.Name == UserRole.Admin.ToString()), cancellationToken);
 
         if (!isOwner && !isAdmin)
             throw new ForbiddenException("You are not authorized to update this advertisement.");
 
         // Business rule: Once an ad is PendingReview, owner cannot edit until reviewed.
-        // When owner edits a Published, Rejected, or Draft ad, it is resubmitted to support for review.
+        // When owner edits a Published, Rejected, or Draft ad, it is resubmitted to support for review (PendingReview).
         if (isOwner && !isAdmin)
         {
             if (ad.Status == AdvertisementStatus.PendingReview)
@@ -180,7 +173,6 @@ public class AdvertisementService : IAdvertisementService
             ad.Status = request.Status;
         }
 
-        // Basic information update
         ad.Title = request.Title.Trim();
         if (!string.IsNullOrWhiteSpace(request.Slug))
             ad.Slug = request.Slug.Trim().ToLower().Replace(" ", "-");
@@ -191,7 +183,7 @@ public class AdvertisementService : IAdvertisementService
         ad.Location = request.Location;
         ad.UpdatedAt = DateTime.UtcNow;
 
-        // 1. Synchronize Images safely (in-place diffing)
+        // Update Images: safely replace old image records with the new list
         if (request.ImageUrls != null)
         {
             var newUrls = request.ImageUrls
@@ -199,66 +191,56 @@ public class AdvertisementService : IAdvertisementService
                 .Distinct()
                 .ToList();
 
-            // الف) حذف عکس‌های حذف‌شده از هم کالکشن محلی و هم کانتکست EF Core
-            var imagesToRemove = ad.Images.Where(img => !newUrls.Contains(img.ImageUrl)).ToList();
-            foreach (var img in imagesToRemove)
+            // 1. Remove all existing images from both navigation collection and DbContext
+            var currentImages = ad.Images.ToList();
+            foreach (var img in currentImages)
             {
                 ad.Images.Remove(img);
                 _context.AdvertisementImages.Remove(img);
             }
 
-            // ب) به‌روزرسانی عکس‌های موجود و افزودن موارد جدید با ID معتبر
+            // 2. Add current images with explicit EntityState.Added to guarantee INSERT rather than accidental UPDATE
             int order = 0;
             foreach (var url in newUrls)
             {
-                var existing = ad.Images.FirstOrDefault(img => img.ImageUrl == url);
-                if (existing != null)
+                var newImg = new AdvertisementImage
                 {
-                    existing.DisplayOrder = order;
-                    existing.IsPrimary = (order == 0);
-                    existing.UpdatedAt = DateTime.UtcNow;
-                }
-                else
-                {
-                    ad.Images.Add(new AdvertisementImage
-                    {
-                        Id = Guid.NewGuid(),
-                        AdvertisementId = ad.Id,
-                        ImageUrl = url,
-                        IsPrimary = (order == 0),
-                        DisplayOrder = order,
-                        CreatedAt = DateTime.UtcNow
-                    });
-                }
+                    Id = Guid.NewGuid(),
+                    AdvertisementId = ad.Id,
+                    ImageUrl = url,
+                    IsPrimary = (order == 0),
+                    DisplayOrder = order,
+                    CreatedAt = DateTime.UtcNow
+                };
+                _context.AdvertisementImages.Add(newImg);
+                _context.Entry(newImg).State = EntityState.Added;
                 order++;
             }
         }
 
-        // 2. Synchronize Skills safely (composite key handling)
+        // Update Skills: safely replace old skill associations with the new list
         if (request.SkillIds != null)
         {
             var newSkillIds = request.SkillIds.Distinct().ToList();
 
-            // الف) حذف مهارت‌های تیک‌برداشته‌شده از هر دو مرجع
-            var skillsToRemove = ad.Skills.Where(s => !newSkillIds.Contains(s.SkillId)).ToList();
-            foreach (var s in skillsToRemove)
+            // 1. Remove all existing skill links from both navigation collection and DbContext
+            var currentSkills = ad.Skills.ToList();
+            foreach (var s in currentSkills)
             {
                 ad.Skills.Remove(s);
                 _context.AdvertisementSkills.Remove(s);
             }
 
-            // ب) اضافه کردن مهارت‌های جدیدی که قبلاً ثبت نشده‌اند
-            var existingSkillIds = ad.Skills.Select(s => s.SkillId).ToHashSet();
+            // 2. Add current skills with explicit EntityState.Added
             foreach (var sId in newSkillIds)
             {
-                if (!existingSkillIds.Contains(sId))
+                var newSkill = new AdvertisementSkill
                 {
-                    ad.Skills.Add(new AdvertisementSkill
-                    {
-                        AdvertisementId = ad.Id,
-                        SkillId = sId
-                    });
-                }
+                    AdvertisementId = ad.Id,
+                    SkillId = sId
+                };
+                _context.AdvertisementSkills.Add(newSkill);
+                _context.Entry(newSkill).State = EntityState.Added;
             }
         }
 
@@ -268,9 +250,7 @@ public class AdvertisementService : IAdvertisementService
         }
         catch (DbUpdateConcurrencyException ex)
         {
-            var entityNames = string.Join(", ", ex.Entries.Select(e => $"{e.Metadata.ClrType.Name} ({e.State})"));
-
-            throw new BadRequestException($"Concurrency error: One or more records were modified concurrently ({entityNames}). Please refresh and try again.");
+            throw;
         }
 
         await _auditLogService.LogAsync(userId, null, "UpdateAdvertisement", nameof(Advertisement), ad.Id.ToString());
