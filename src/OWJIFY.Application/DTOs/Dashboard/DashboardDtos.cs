@@ -1,9 +1,9 @@
 using System;
 using System.Collections.Generic;
+using OWJIFY.Domain.Enums;
 using OWJIFY.Application.DTOs.Conversations;
 using OWJIFY.Application.DTOs.Notifications;
 using OWJIFY.Application.DTOs.ServiceRequests;
-using OWJIFY.Domain.Enums;
 
 namespace OWJIFY.Application.DTOs.Dashboard;
 

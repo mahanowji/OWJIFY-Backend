@@ -58,6 +58,14 @@ public class ServiceRequestsController : BaseApiController
         var result = await _requestService.UpdateRequestStatusAsync(CurrentUserId, id, request, cancellationToken);
         return OkResponse(result, $"Request status updated to {request.NewStatus}.");
     }
+
+    [Authorize(Roles = "Customer,Admin")]
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken)
+    {
+        await _requestService.DeleteRequestAsync(CurrentUserId, id, cancellationToken);
+        return OkResponse("Booking request removed successfully.");
+    }
 }
 
 public class ConversationsController : BaseApiController
@@ -133,5 +141,13 @@ public class MessagesController : BaseApiController
     {
         var count = await _conversationService.GetUnreadMessageCountAsync(CurrentUserId, cancellationToken);
         return OkResponse(new { unreadCount = count });
+    }
+
+    [Authorize]
+    [HttpDelete("{id:guid}")]
+    public async Task<IActionResult> DeleteMessage(Guid id, CancellationToken cancellationToken)
+    {
+        await _conversationService.DeleteMessageAsync(CurrentUserId, id, cancellationToken);
+        return OkResponse("Message deleted successfully.");
     }
 }

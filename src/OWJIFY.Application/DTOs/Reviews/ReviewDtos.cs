@@ -23,6 +23,7 @@ public class ReviewDto
 public class CreateReviewRequest
 {
     public Guid ServiceRequestId { get; set; }
+    public Guid? ProfessionalProfileId { get; set; }
     public int Rating { get; set; }
     public string Comment { get; set; } = string.Empty;
     public int QualityRating { get; set; } = 5;

@@ -56,6 +56,8 @@ public class SendMessageRequest
 public class CreateConversationRequest
 {
     public Guid RecipientUserId { get; set; }
+    public Guid? ProfessionalProfileId { get; set; }
+    public Guid? AdvertisementId { get; set; }
     public Guid? ServiceRequestId { get; set; }
     public string? InitialMessage { get; set; }
 }

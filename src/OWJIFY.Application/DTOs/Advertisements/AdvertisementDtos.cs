@@ -9,6 +9,7 @@ public class AdvertisementDto
 {
     public Guid Id { get; set; }
     public Guid ProfessionalProfileId { get; set; }
+    public Guid ProfessionalUserId { get; set; }
     public string ProfessionalName { get; set; } = string.Empty;
     public string? ProfessionalAvatarUrl { get; set; }
     public double ProfessionalRating { get; set; }

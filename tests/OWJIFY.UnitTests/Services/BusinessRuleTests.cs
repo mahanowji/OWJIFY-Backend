@@ -149,14 +149,14 @@ public class BusinessRuleTests
             TimelinessRating = 5
         };
 
-        // Act & Assert
-        var act = async () => await reviewService.CreateReviewAsync(customerId, reviewRequest);
-        await act.Should().ThrowAsync<BadRequestException>()
-            .WithMessage("*only review a service request after it has been completed*");
+        // Act & Assert - Can review in any status
+        var result = await reviewService.CreateReviewAsync(customerId, reviewRequest);
+        result.Should().NotBeNull();
+        result.Rating.Should().Be(5);
     }
 
     [Fact]
-    public async Task Customer_Cannot_Submit_Duplicate_Review_For_Same_Request()
+    public async Task Customer_Can_Update_Review_Seamlessly()
     {
         // Arrange
         using var context = CreateInMemoryDbContext();
@@ -220,10 +220,24 @@ public class BusinessRuleTests
         updatedPro!.TotalReviews.Should().Be(1);
         updatedPro.AverageRating.Should().Be(5.0);
 
-        // Duplicate review attempt throws BadRequestException
-        var duplicateAct = async () => await reviewService.CreateReviewAsync(customerId, reviewRequest);
-        await duplicateAct.Should().ThrowAsync<BadRequestException>()
-            .WithMessage("*already submitted a review*");
+        // Second review updates the review seamlessly instead of throwing error
+        var updatedReviewRequest = new CreateReviewRequest
+        {
+            ServiceRequestId = completedReq.Id,
+            Rating = 4,
+            Comment = "Updated: Very good electrician!",
+            QualityRating = 4,
+            CommunicationRating = 5,
+            TimelinessRating = 4
+        };
+        var second = await reviewService.CreateReviewAsync(customerId, updatedReviewRequest);
+        second.Should().NotBeNull();
+        second.Rating.Should().Be(4);
+        second.Comment.Should().Be("Updated: Very good electrician!");
+
+        updatedPro = await context.ProfessionalProfiles.FindAsync(proProfile.Id);
+        updatedPro!.TotalReviews.Should().Be(1);
+        updatedPro.AverageRating.Should().Be(4.0);
     }
 
     [Fact]

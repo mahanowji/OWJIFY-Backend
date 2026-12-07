@@ -215,6 +215,37 @@ public class ServiceRequestService : IServiceRequestService
         return await GetRequestByIdAsync(userId, r.Id, cancellationToken);
     }
 
+    public async Task DeleteRequestAsync(Guid userId, Guid requestId, CancellationToken cancellationToken = default)
+    {
+        var r = await _context.ServiceRequests
+            .Include(sr => sr.Review)
+            .Include(sr => sr.Conversation)
+            .FirstOrDefaultAsync(sr => sr.Id == requestId, cancellationToken);
+
+        if (r == null)
+            throw new NotFoundException(nameof(ServiceRequest), requestId);
+
+        var isCustomer = r.CustomerId == userId;
+        var isAdmin = await _context.UserRoles.AnyAsync(ur => ur.UserId == userId && _context.Roles.Any(role => role.Id == ur.RoleId && role.Name == UserRole.Admin.ToString()), cancellationToken);
+
+        if (!isCustomer && !isAdmin)
+            throw new ForbiddenException("You do not have permission to delete this booking request.");
+
+        if (r.Conversation != null)
+        {
+            r.Conversation.ServiceRequestId = null;
+        }
+
+        if (r.Review != null)
+        {
+            _context.Reviews.Remove(r.Review);
+        }
+
+        _context.ServiceRequests.Remove(r);
+        await _context.SaveChangesAsync(cancellationToken);
+        await _auditLogService.LogAsync(userId, null, "DeleteRequest", nameof(ServiceRequest), r.Id.ToString(), $"Deleted booking request {r.RequestNumber}");
+    }
+
     private static ServiceRequestDto MapToDto(ServiceRequest r)
     {
         return new ServiceRequestDto
@@ -361,18 +392,47 @@ public class ConversationService : IConversationService
 
     public async Task<ConversationDto> CreateOrGetConversationAsync(Guid currentUserId, CreateConversationRequest request, CancellationToken cancellationToken = default)
     {
-        if (currentUserId == request.RecipientUserId)
+        Guid targetUserId = request.RecipientUserId;
+
+        // 1. Resolve from ProfessionalProfileId if provided or if RecipientUserId is empty
+        if ((targetUserId == Guid.Empty || targetUserId == default) && request.ProfessionalProfileId.HasValue && request.ProfessionalProfileId.Value != Guid.Empty)
+        {
+            var pro = await _context.ProfessionalProfiles.FirstOrDefaultAsync(p => p.Id == request.ProfessionalProfileId.Value, cancellationToken);
+            if (pro != null)
+                targetUserId = pro.UserId;
+        }
+
+        // 2. Resolve from AdvertisementId if provided
+        if ((targetUserId == Guid.Empty || targetUserId == default) && request.AdvertisementId.HasValue && request.AdvertisementId.Value != Guid.Empty)
+        {
+            var ad = await _context.Advertisements.Include(a => a.ProfessionalProfile).FirstOrDefaultAsync(a => a.Id == request.AdvertisementId.Value, cancellationToken);
+            if (ad?.ProfessionalProfile != null)
+                targetUserId = ad.ProfessionalProfile.UserId;
+        }
+
+        // 3. Fallback: if RecipientUserId was passed as a ProfessionalProfileId by mistake, resolve it
+        if (targetUserId != Guid.Empty && !await _context.Users.AnyAsync(u => u.Id == targetUserId, cancellationToken))
+        {
+            var pro = await _context.ProfessionalProfiles.FirstOrDefaultAsync(p => p.Id == targetUserId, cancellationToken);
+            if (pro != null)
+                targetUserId = pro.UserId;
+        }
+
+        if (targetUserId == Guid.Empty)
+            throw new BadRequestException("Recipient specialist could not be resolved.");
+
+        if (currentUserId == targetUserId)
             throw new BadRequestException("You cannot start a conversation with yourself.");
 
-        var recipient = await _context.Users.FindAsync(new object[] { request.RecipientUserId }, cancellationToken);
+        var recipient = await _context.Users.FindAsync(new object[] { targetUserId }, cancellationToken);
         if (recipient == null)
-            throw new NotFoundException(nameof(ApplicationUser), request.RecipientUserId);
+            throw new NotFoundException(nameof(ApplicationUser), targetUserId);
 
         var existingConv = await _context.Conversations
             .Include(c => c.Participants).ThenInclude(p => p.User)
             .FirstOrDefaultAsync(c =>
                 c.Participants.Any(p => p.UserId == currentUserId) &&
-                c.Participants.Any(p => p.UserId == request.RecipientUserId) &&
+                c.Participants.Any(p => p.UserId == targetUserId) &&
                 c.ServiceRequestId == request.ServiceRequestId, cancellationToken);
 
         if (existingConv != null)
@@ -395,7 +455,7 @@ public class ConversationService : IConversationService
             CreatedAt = DateTime.UtcNow
         };
         conv.Participants.Add(new ConversationParticipant { UserId = currentUserId });
-        conv.Participants.Add(new ConversationParticipant { UserId = request.RecipientUserId });
+        conv.Participants.Add(new ConversationParticipant { UserId = targetUserId });
 
         _context.Conversations.Add(conv);
         await _context.SaveChangesAsync(cancellationToken);
@@ -525,6 +585,23 @@ public class ConversationService : IConversationService
         }
 
         return messageDto;
+    }
+
+    public async Task DeleteMessageAsync(Guid userId, Guid messageId, CancellationToken cancellationToken = default)
+    {
+        var message = await _context.Messages
+            .Include(m => m.Conversation).ThenInclude(c => c!.Participants)
+            .FirstOrDefaultAsync(m => m.Id == messageId, cancellationToken);
+
+        if (message == null)
+            throw new NotFoundException(nameof(Message), messageId);
+
+        // A user can delete their own message
+        if (message.SenderId != userId)
+            throw new ForbiddenException("You can only delete your own messages.");
+
+        _context.Messages.Remove(message);
+        await _context.SaveChangesAsync(cancellationToken);
     }
 
     public async Task MarkMessagesAsReadAsync(Guid userId, Guid conversationId, CancellationToken cancellationToken = default)

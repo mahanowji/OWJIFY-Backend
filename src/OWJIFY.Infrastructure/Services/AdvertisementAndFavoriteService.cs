@@ -250,7 +250,8 @@ public class AdvertisementService : IAdvertisementService
         }
         catch (DbUpdateConcurrencyException ex)
         {
-            throw;
+            var entityNames = string.Join(", ", ex.Entries.Select(e => $"{e.Metadata.ClrType.Name} ({e.State})"));
+            throw new BadRequestException($"Concurrency error: One or more records were modified concurrently ({entityNames}). Please refresh and try again.");
         }
 
         await _auditLogService.LogAsync(userId, null, "UpdateAdvertisement", nameof(Advertisement), ad.Id.ToString());
@@ -315,6 +316,7 @@ public class AdvertisementService : IAdvertisementService
         {
             Id = a.Id,
             ProfessionalProfileId = a.ProfessionalProfileId,
+            ProfessionalUserId = a.ProfessionalProfile?.UserId ?? Guid.Empty,
             ProfessionalName = a.ProfessionalProfile?.User?.FullName ?? string.Empty,
             ProfessionalAvatarUrl = a.ProfessionalProfile?.User?.AvatarUrl,
             ProfessionalRating = a.ProfessionalProfile?.AverageRating ?? 0.0,
@@ -344,6 +346,7 @@ public class AdvertisementService : IAdvertisementService
         {
             Id = summary.Id,
             ProfessionalProfileId = summary.ProfessionalProfileId,
+            ProfessionalUserId = summary.ProfessionalUserId,
             ProfessionalName = summary.ProfessionalName,
             ProfessionalAvatarUrl = summary.ProfessionalAvatarUrl,
             ProfessionalRating = summary.ProfessionalRating,

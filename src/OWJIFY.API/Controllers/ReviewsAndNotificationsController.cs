@@ -49,6 +49,13 @@ public class ReviewsController : BaseApiController
         return OkResponse(result);
     }
 
+    [HttpGet("advertisement/{advertisementId:guid}")]
+    public async Task<IActionResult> GetAdvertisementReviews(Guid advertisementId, [FromQuery] PaginationParams pagination, CancellationToken cancellationToken)
+    {
+        var result = await _reviewService.GetAdvertisementReviewsAsync(advertisementId, pagination, cancellationToken);
+        return OkResponse(result);
+    }
+
     [HttpGet("professional/{professionalProfileId:guid}/statistics")]
     public async Task<IActionResult> GetRatingStatistics(Guid professionalProfileId, CancellationToken cancellationToken)
     {

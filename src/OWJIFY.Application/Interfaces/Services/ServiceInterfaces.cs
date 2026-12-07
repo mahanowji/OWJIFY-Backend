@@ -122,6 +122,7 @@ public interface IServiceRequestService
     Task<PagedResult<ServiceRequestDto>> GetCustomerRequestsAsync(Guid customerId, ServiceRequestFilterParams filter, CancellationToken cancellationToken = default);
     Task<PagedResult<ServiceRequestDto>> GetProfessionalRequestsAsync(Guid userId, ServiceRequestFilterParams filter, CancellationToken cancellationToken = default);
     Task<ServiceRequestDto> UpdateRequestStatusAsync(Guid userId, Guid requestId, UpdateServiceRequestStatusRequest request, CancellationToken cancellationToken = default);
+    Task DeleteRequestAsync(Guid userId, Guid requestId, CancellationToken cancellationToken = default);
 }
 
 public interface IConversationService
@@ -131,6 +132,7 @@ public interface IConversationService
     Task<ConversationDto> CreateOrGetConversationAsync(Guid currentUserId, CreateConversationRequest request, CancellationToken cancellationToken = default);
     Task<PagedResult<MessageDto>> GetMessagesAsync(Guid userId, Guid conversationId, PaginationParams pagination, CancellationToken cancellationToken = default);
     Task<MessageDto> SendMessageAsync(Guid userId, SendMessageRequest request, CancellationToken cancellationToken = default);
+    Task DeleteMessageAsync(Guid userId, Guid messageId, CancellationToken cancellationToken = default);
     Task MarkMessagesAsReadAsync(Guid userId, Guid conversationId, CancellationToken cancellationToken = default);
     Task<int> GetUnreadMessageCountAsync(Guid userId, CancellationToken cancellationToken = default);
 }
@@ -141,6 +143,7 @@ public interface IReviewService
     Task<ReviewDto> UpdateReviewAsync(Guid customerId, Guid reviewId, UpdateReviewRequest request, CancellationToken cancellationToken = default);
     Task DeleteReviewAsync(Guid userId, Guid reviewId, CancellationToken cancellationToken = default);
     Task<PagedResult<ReviewDto>> GetProfessionalReviewsAsync(Guid professionalProfileId, PaginationParams pagination, CancellationToken cancellationToken = default);
+    Task<PagedResult<ReviewDto>> GetAdvertisementReviewsAsync(Guid advertisementId, PaginationParams pagination, CancellationToken cancellationToken = default);
     Task<ReviewReplyDto> ReplyToReviewAsync(Guid userId, Guid reviewId, CreateReviewReplyRequest request, CancellationToken cancellationToken = default);
     Task<RatingStatisticsDto> GetRatingStatisticsAsync(Guid professionalProfileId, CancellationToken cancellationToken = default);
 }

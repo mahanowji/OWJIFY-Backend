@@ -127,7 +127,8 @@ public class CreateReviewRequestValidator : AbstractValidator<CreateReviewReques
 {
     public CreateReviewRequestValidator()
     {
-        RuleFor(x => x.ServiceRequestId).NotEmpty().WithMessage("Service request ID is required.");
+        RuleFor(x => x).Must(x => x.ServiceRequestId != Guid.Empty || (x.ProfessionalProfileId.HasValue && x.ProfessionalProfileId.Value != Guid.Empty))
+            .WithMessage("Either ServiceRequestId or ProfessionalProfileId is required.");
         RuleFor(x => x.Rating).InclusiveBetween(1, 5).WithMessage("Overall rating must be between 1 and 5.");
         RuleFor(x => x.QualityRating).InclusiveBetween(1, 5).WithMessage("Quality rating must be between 1 and 5.");
         RuleFor(x => x.CommunicationRating).InclusiveBetween(1, 5).WithMessage("Communication rating must be between 1 and 5.");

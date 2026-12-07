@@ -37,29 +37,66 @@ public class ReviewService : IReviewService
 
     public async Task<ReviewDto> CreateReviewAsync(Guid customerId, CreateReviewRequest request, CancellationToken cancellationToken = default)
     {
-        var sr = await _context.ServiceRequests
-            .Include(r => r.ProfessionalProfile).ThenInclude(p => p!.User)
-            .FirstOrDefaultAsync(r => r.Id == request.ServiceRequestId, cancellationToken);
+        ServiceRequest? sr = null;
+        Guid proProfileId = Guid.Empty;
+
+        if (request.ServiceRequestId != Guid.Empty)
+        {
+            sr = await _context.ServiceRequests
+                .Include(r => r.ProfessionalProfile).ThenInclude(p => p!.User)
+                .FirstOrDefaultAsync(r => r.Id == request.ServiceRequestId, cancellationToken);
+
+            if (sr != null)
+                proProfileId = sr.ProfessionalProfileId;
+        }
+
+        if (proProfileId == Guid.Empty && request.ProfessionalProfileId.HasValue && request.ProfessionalProfileId.Value != Guid.Empty)
+        {
+            proProfileId = request.ProfessionalProfileId.Value;
+        }
+
+        if (proProfileId == Guid.Empty)
+            throw new BadRequestException("Professional profile or service request must be specified.");
+
+        // Strict Booking Verification: Must have an actual service booking with this specialist
+        if (sr == null)
+        {
+            sr = await _context.ServiceRequests
+                .Include(r => r.ProfessionalProfile).ThenInclude(p => p!.User)
+                .FirstOrDefaultAsync(r => r.CustomerId == customerId && r.ProfessionalProfileId == proProfileId, cancellationToken);
+        }
 
         if (sr == null)
-            throw new NotFoundException(nameof(ServiceRequest), request.ServiceRequestId);
+            throw new BadRequestException("You can only submit reviews for specialists or services that you have actually booked.");
 
-        // Verification of eligibility: Must be customer of request, and request status must be Completed
+        // Verification of eligibility: Must be customer of this service request
         if (sr.CustomerId != customerId)
             throw new ForbiddenException("You are not the customer for this service request.");
 
-        if (sr.Status != RequestStatus.Completed)
-            throw new BadRequestException("You can only review a service request after it has been completed.");
+        var existingReview = await _context.Reviews
+            .FirstOrDefaultAsync(r => r.CustomerId == customerId && (r.ServiceRequestId == sr.Id || r.ProfessionalProfileId == proProfileId), cancellationToken);
 
-        var alreadyReviewed = await _reviewRepo.HasCustomerReviewedRequestAsync(customerId, request.ServiceRequestId, cancellationToken);
-        if (alreadyReviewed)
-            throw new BadRequestException("You have already submitted a review for this completed request.");
+        if (existingReview != null)
+        {
+            // Update the existing review seamlessly
+            existingReview.Rating = request.Rating;
+            existingReview.Comment = request.Comment.Trim();
+            existingReview.QualityRating = request.QualityRating;
+            existingReview.CommunicationRating = request.CommunicationRating;
+            existingReview.TimelinessRating = request.TimelinessRating;
+            existingReview.UpdatedAt = DateTime.UtcNow;
+
+            await _context.SaveChangesAsync(cancellationToken);
+            await RecalculateProfessionalRatingAsync(proProfileId, cancellationToken);
+
+            return await GetReviewDtoByIdAsync(existingReview.Id, cancellationToken);
+        }
 
         var review = new Review
         {
-            ServiceRequestId = request.ServiceRequestId,
+            ServiceRequestId = sr.Id,
             CustomerId = customerId,
-            ProfessionalProfileId = sr.ProfessionalProfileId,
+            ProfessionalProfileId = proProfileId,
             Rating = request.Rating,
             Comment = request.Comment.Trim(),
             QualityRating = request.QualityRating,
@@ -72,7 +109,7 @@ public class ReviewService : IReviewService
         await _context.SaveChangesAsync(cancellationToken);
 
         // Recalculate rating stats on ProfessionalProfile
-        await RecalculateProfessionalRatingAsync(sr.ProfessionalProfileId, cancellationToken);
+        await RecalculateProfessionalRatingAsync(proProfileId, cancellationToken);
 
         // Notify professional
         if (sr.ProfessionalProfile != null)
@@ -138,6 +175,15 @@ public class ReviewService : IReviewService
         var (items, total) = await _reviewRepo.GetProfessionalReviewsAsync(professionalProfileId, pagination.PageNumber, pagination.PageSize, cancellationToken);
         var dtos = items.Select(MapToDto).ToList();
         return new PagedResult<ReviewDto>(dtos, total, pagination.PageNumber, pagination.PageSize);
+    }
+
+    public async Task<PagedResult<ReviewDto>> GetAdvertisementReviewsAsync(Guid advertisementId, PaginationParams pagination, CancellationToken cancellationToken = default)
+    {
+        var ad = await _context.Advertisements.FirstOrDefaultAsync(a => a.Id == advertisementId, cancellationToken);
+        if (ad == null)
+            throw new NotFoundException(nameof(Advertisement), advertisementId);
+
+        return await GetProfessionalReviewsAsync(ad.ProfessionalProfileId, pagination, cancellationToken);
     }
 
     public async Task<ReviewReplyDto> ReplyToReviewAsync(Guid userId, Guid reviewId, CreateReviewReplyRequest request, CancellationToken cancellationToken = default)
