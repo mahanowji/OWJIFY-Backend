@@ -36,7 +36,7 @@ public class AdvertisementService : IAdvertisementService
     public async Task<PagedResult<AdvertisementDto>> SearchAdvertisementsAsync(AdvertisementFilterParams filters, CancellationToken cancellationToken = default)
     {
         var (items, total) = await _adRepo.SearchAdvertisementsAsync(
-            filters.SearchTerm, filters.CategoryId, filters.SkillId, filters.Location,
+            filters.SearchTerm, filters.PriceType, filters.CategoryId, filters.SkillId, filters.Location,
             filters.MinPrice, filters.MaxPrice, filters.Status, filters.IsFeatured,
             filters.SortBy, filters.PageNumber, filters.PageSize, cancellationToken);
 

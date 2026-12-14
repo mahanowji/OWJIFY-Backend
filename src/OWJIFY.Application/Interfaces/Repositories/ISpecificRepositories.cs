@@ -44,7 +44,7 @@ public interface IAdvertisementRepository : IRepository<Advertisement>
     Task<Advertisement?> GetDetailedByIdAsync(Guid id, CancellationToken cancellationToken = default);
     Task<Advertisement?> GetBySlugAsync(string slug, CancellationToken cancellationToken = default);
     Task<(List<Advertisement> Items, int TotalCount)> SearchAdvertisementsAsync(
-        string? searchTerm, Guid? categoryId, Guid? skillId, string? location, decimal? minPrice, decimal? maxPrice,
+        string? searchTerm, PriceType? priceType, Guid? categoryId, Guid? skillId, string? location, decimal? minPrice, decimal? maxPrice,
         AdvertisementStatus? status, bool? isFeatured, string? sortBy, int pageNumber, int pageSize, CancellationToken cancellationToken = default);
     Task<List<Advertisement>> GetByProfessionalIdAsync(Guid professionalProfileId, bool onlyPublished = true, CancellationToken cancellationToken = default);
     Task IncrementViewsCountAsync(Guid id, CancellationToken cancellationToken = default);

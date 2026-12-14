@@ -270,7 +270,7 @@ public class AdvertisementRepository : Repository<Advertisement>, IAdvertisement
     }
 
     public async Task<(List<Advertisement> Items, int TotalCount)> SearchAdvertisementsAsync(
-        string? searchTerm, Guid? categoryId, Guid? skillId, string? location, decimal? minPrice, decimal? maxPrice,
+        string? searchTerm,PriceType? priceType ,Guid? categoryId, Guid? skillId, string? location, decimal? minPrice, decimal? maxPrice,
         AdvertisementStatus? status, bool? isFeatured, string? sortBy, int pageNumber, int pageSize, CancellationToken cancellationToken = default)
     {
         var query = DbSet
@@ -294,6 +294,11 @@ public class AdvertisementRepository : Repository<Advertisement>, IAdvertisement
         if (isFeatured.HasValue)
         {
             query = query.Where(a => a.IsFeatured == isFeatured.Value);
+        }
+
+        if (priceType.HasValue)
+        {
+            query = query.Where(a => a.PriceType == priceType.Value);
         }
 
         if (!string.IsNullOrWhiteSpace(searchTerm))

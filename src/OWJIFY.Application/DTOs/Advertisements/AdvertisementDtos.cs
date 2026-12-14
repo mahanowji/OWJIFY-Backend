@@ -90,6 +90,7 @@ public class ChangeAdvertisementStatusRequest
 public class AdvertisementFilterParams : PaginationParams
 {
     public string? SearchTerm { get; set; }
+    public PriceType? PriceType { get; set; }
     public Guid? CategoryId { get; set; }
     public Guid? SkillId { get; set; }
     public string? Location { get; set; }
