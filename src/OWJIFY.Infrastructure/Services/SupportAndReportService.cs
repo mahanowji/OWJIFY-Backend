@@ -327,15 +327,18 @@ public class ReportService : IReportService
     private readonly IReportRepository _reportRepo;
     private readonly ApplicationDbContext _context;
     private readonly IAuditLogService _auditLogService;
+    private readonly INotificationService _notificationService;
 
     public ReportService(
         IReportRepository reportRepo,
         ApplicationDbContext context,
-        IAuditLogService auditLogService)
+        IAuditLogService auditLogService,
+        INotificationService notificationService)
     {
         _reportRepo = reportRepo;
         _context = context;
         _auditLogService = auditLogService;
+        _notificationService = notificationService;
     }
 
     public async Task<ReportDto> CreateReportAsync(Guid reporterId, CreateReportRequest request, CancellationToken cancellationToken = default)
@@ -358,20 +361,35 @@ public class ReportService : IReportService
 
         await _auditLogService.LogAsync(reporterId, reporter?.Email, "CreateReport", nameof(Report), report.Id.ToString(), $"Reported {request.TargetType} ({request.TargetId})");
 
-        return MapToDto(report);
+        var dto = MapToDto(report);
+        await EnrichReportDtosAsync(new List<ReportDto> { dto }, cancellationToken);
+        return dto;
     }
 
     public async Task<PagedResult<ReportDto>> GetUserReportsAsync(Guid reporterId, PaginationParams pagination, CancellationToken cancellationToken = default)
     {
-        var (items, total) = await _reportRepo.GetReportsAsync(null, null, null, pagination.PageNumber, pagination.PageSize, cancellationToken);
-        var filtered = items.Where(r => r.ReporterId == reporterId).Select(MapToDto).ToList();
-        return new PagedResult<ReportDto>(filtered, filtered.Count, pagination.PageNumber, pagination.PageSize);
+        var query = _context.Reports
+            .Include(r => r.Reporter)
+            .Include(r => r.AssignedToUser)
+            .Where(r => r.ReporterId == reporterId)
+            .OrderByDescending(r => r.CreatedAt);
+
+        var total = await query.CountAsync(cancellationToken);
+        var items = await query
+            .Skip((pagination.PageNumber - 1) * pagination.PageSize)
+            .Take(pagination.PageSize)
+            .ToListAsync(cancellationToken);
+
+        var dtos = items.Select(MapToDto).ToList();
+        await EnrichReportDtosAsync(dtos, cancellationToken);
+        return new PagedResult<ReportDto>(dtos, total, pagination.PageNumber, pagination.PageSize);
     }
 
     public async Task<PagedResult<ReportDto>> GetAllReportsAsync(ReportFilterParams filter, CancellationToken cancellationToken = default)
     {
         var (items, total) = await _reportRepo.GetReportsAsync(filter.Status, filter.TargetType, filter.AssignedToUserId, filter.PageNumber, filter.PageSize, cancellationToken);
         var dtos = items.Select(MapToDto).ToList();
+        await EnrichReportDtosAsync(dtos, cancellationToken);
         return new PagedResult<ReportDto>(dtos, total, filter.PageNumber, filter.PageSize);
     }
 
@@ -381,12 +399,17 @@ public class ReportService : IReportService
         if (r == null)
             throw new NotFoundException(nameof(Report), reportId);
 
-        return MapToDto(r);
+        var dto = MapToDto(r);
+        await EnrichReportDtosAsync(new List<ReportDto> { dto }, cancellationToken);
+        return dto;
     }
 
     public async Task<ReportDto> UpdateReportStatusAsync(Guid moderatorId, Guid reportId, UpdateReportStatusRequest request, CancellationToken cancellationToken = default)
     {
-        var r = await _context.Reports.Include(x => x.Reporter).FirstOrDefaultAsync(x => x.Id == reportId, cancellationToken);
+        var r = await _context.Reports
+            .Include(x => x.Reporter)
+            .Include(x => x.AssignedToUser)
+            .FirstOrDefaultAsync(x => x.Id == reportId, cancellationToken);
         if (r == null)
             throw new NotFoundException(nameof(Report), reportId);
 
@@ -399,9 +422,94 @@ public class ReportService : IReportService
         }
 
         await _context.SaveChangesAsync(cancellationToken);
-        await _auditLogService.LogAsync(moderatorId, null, "UpdateReportStatus", nameof(Report), reportId.ToString(), $"Status set to {request.Status}");
+        if (r.AssignedToUser == null || r.AssignedToUser.Id != moderatorId)
+        {
+            await _context.Entry(r).Reference(x => x.AssignedToUser).LoadAsync(cancellationToken);
+        }
+        await _auditLogService.LogAsync(moderatorId, r.AssignedToUser?.Email, "UpdateReportStatus", nameof(Report), reportId.ToString(), $"Status set to {request.Status}");
 
-        return MapToDto(r);
+        try
+        {
+            await _notificationService.CreateNotificationAsync(
+                r.ReporterId,
+                "Violation Report Update",
+                $"Your violation report was updated to {r.Status}." + (!string.IsNullOrWhiteSpace(r.ModeratorNotes) ? $" Moderator response: {r.ModeratorNotes}" : ""),
+                NotificationType.ServiceRequest,
+                r.Id.ToString(),
+                nameof(Report),
+                cancellationToken);
+        }
+        catch
+        {
+            // Best effort
+        }
+
+        var resDto = MapToDto(r);
+        await EnrichReportDtosAsync(new List<ReportDto> { resDto }, cancellationToken);
+        return resDto;
+    }
+
+    private async Task EnrichReportDtosAsync(List<ReportDto> dtos, CancellationToken cancellationToken)
+    {
+        if (dtos == null || dtos.Count == 0) return;
+
+        try
+        {
+            var adIds = dtos
+                .Where(d => (d.TargetType == ReportTargetType.Advertisement || (int)d.TargetType == 1) && Guid.TryParse(d.TargetId, out _))
+                .Select(d => Guid.Parse(d.TargetId))
+                .Distinct()
+                .ToList();
+
+            if (adIds.Count > 0)
+            {
+                var ads = await _context.Advertisements
+                    .Include(a => a.Images)
+                    .Include(a => a.ProfessionalProfile)
+                        .ThenInclude(p => p!.User)
+                    .Where(a => adIds.Contains(a.Id))
+                    .ToDictionaryAsync(a => a.Id, cancellationToken);
+
+                foreach (var dto in dtos.Where(d => (d.TargetType == ReportTargetType.Advertisement || (int)d.TargetType == 1) && Guid.TryParse(d.TargetId, out _)))
+                {
+                    if (ads.TryGetValue(Guid.Parse(dto.TargetId), out var ad))
+                    {
+                        dto.TargetTitle = ad.Title;
+                        dto.TargetSnippet = ad.Description;
+                        dto.TargetImageUrl = ad.Images.FirstOrDefault(i => i.IsPrimary)?.ImageUrl ?? ad.Images.FirstOrDefault()?.ImageUrl;
+                        dto.TargetOwnerName = ad.ProfessionalProfile?.User?.FullName;
+                    }
+                }
+            }
+
+            var userIds = dtos
+                .Where(d => (d.TargetType == ReportTargetType.User || (int)d.TargetType == 2) && Guid.TryParse(d.TargetId, out _))
+                .Select(d => Guid.Parse(d.TargetId))
+                .Distinct()
+                .ToList();
+
+            if (userIds.Count > 0)
+            {
+                var users = await _context.Users
+                    .Where(u => userIds.Contains(u.Id))
+                    .ToDictionaryAsync(u => u.Id, cancellationToken);
+
+                foreach (var dto in dtos.Where(d => (d.TargetType == ReportTargetType.User || (int)d.TargetType == 2) && Guid.TryParse(d.TargetId, out _)))
+                {
+                    if (users.TryGetValue(Guid.Parse(dto.TargetId), out var u))
+                    {
+                        dto.TargetTitle = u.FullName;
+                        dto.TargetSnippet = u.Email;
+                        dto.TargetImageUrl = u.AvatarUrl;
+                        dto.TargetOwnerName = u.FullName;
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // Best effort enrichment
+        }
     }
 
     private static ReportDto MapToDto(Report r)

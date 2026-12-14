@@ -19,6 +19,12 @@ public class ReportDto
     public string? AssignedToUserName { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime? ResolvedAt { get; set; }
+
+    // Target preview & details
+    public string? TargetTitle { get; set; }
+    public string? TargetSnippet { get; set; }
+    public string? TargetImageUrl { get; set; }
+    public string? TargetOwnerName { get; set; }
 }
 
 public class CreateReportRequest
