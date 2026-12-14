@@ -48,7 +48,7 @@ public class AdvertisementsController : BaseApiController
     }
 
     [HttpGet("professional/{professionalProfileId:guid}")]
-    public async Task<IActionResult> GetByProfessional(Guid professionalProfileId, CancellationToken cancellationToken)
+    public async Task<IActionResult> GetByProfessional(Guid professionalProfileId, CancellationToken  cancellationToken)
     {
         var ads = await _adService.GetByProfessionalIdAsync(professionalProfileId, cancellationToken);
         return OkResponse(ads);
