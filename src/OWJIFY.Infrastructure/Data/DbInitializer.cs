@@ -349,15 +349,6 @@ public static class DbInitializer
                     context.Reviews.Add(review);
                     await context.SaveChangesAsync();
 
-                    var reply = new ReviewReply
-                    {
-                        ReviewId = review.Id,
-                        ProfessionalProfileId = proProfile.Id,
-                        Content = "Thank you so much Sarah! It was a pleasure collaborating on this project.",
-                        CreatedAt = DateTime.UtcNow.AddDays(-3)
-                    };
-                    context.ReviewReplies.Add(reply);
-
                     // Add support ticket
                     var ticket = new SupportTicket
                     {

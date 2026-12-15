@@ -199,7 +199,7 @@ public class AdvertisementService : IAdvertisementService
                 _context.AdvertisementImages.Remove(img);
             }
 
-            // 2. Add current images with explicit EntityState.Added to guarantee INSERT rather than accidental UPDATE
+            // 2. Add new images to both navigation collection and context
             int order = 0;
             foreach (var url in newUrls)
             {
@@ -212,8 +212,7 @@ public class AdvertisementService : IAdvertisementService
                     DisplayOrder = order,
                     CreatedAt = DateTime.UtcNow
                 };
-                _context.AdvertisementImages.Add(newImg);
-                _context.Entry(newImg).State = EntityState.Added;
+                ad.Images.Add(newImg);
                 order++;
             }
         }
@@ -231,16 +230,14 @@ public class AdvertisementService : IAdvertisementService
                 _context.AdvertisementSkills.Remove(s);
             }
 
-            // 2. Add current skills with explicit EntityState.Added
+            // 2. Add current skills
             foreach (var sId in newSkillIds)
             {
-                var newSkill = new AdvertisementSkill
+                ad.Skills.Add(new AdvertisementSkill
                 {
                     AdvertisementId = ad.Id,
                     SkillId = sId
-                };
-                _context.AdvertisementSkills.Add(newSkill);
-                _context.Entry(newSkill).State = EntityState.Added;
+                });
             }
         }
 
@@ -312,6 +309,14 @@ public class AdvertisementService : IAdvertisementService
 
     private static AdvertisementDto MapToSummaryDto(Advertisement a)
     {
+        var reviews = a.ServiceRequests?
+            .Where(sr => sr.Review != null)
+            .Select(sr => sr.Review!)
+            .ToList();
+
+        int adReviewCount = reviews?.Count ?? 0;
+        double adRating = adReviewCount > 0 ? Math.Round(reviews!.Average(r => (double)r.Rating), 1) : 0.0;
+
         return new AdvertisementDto
         {
             Id = a.Id,
@@ -320,8 +325,8 @@ public class AdvertisementService : IAdvertisementService
             ProfessionalName = a.ProfessionalProfile?.User?.FullName ?? string.Empty,
             ProfessionalAvatarUrl = a.ProfessionalProfile?.User?.AvatarUrl,
             ProfessionalRating = a.ProfessionalProfile?.AverageRating ?? 0.0,
-            Rating = a.ProfessionalProfile?.AverageRating ?? 0.0,
-            TotalReviews = a.ProfessionalProfile?.TotalReviews ?? 0,
+            Rating = adRating,
+            TotalReviews = adReviewCount,
             IsProfessionalVerified = a.ProfessionalProfile?.VerificationStatus == VerificationStatus.Verified,
             Title = a.Title,
             Slug = a.Slug,

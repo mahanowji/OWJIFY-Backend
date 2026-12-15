@@ -254,6 +254,8 @@ public class AdvertisementRepository : Repository<Advertisement>, IAdvertisement
             .Include(a => a.Images.OrderBy(i => i.DisplayOrder))
             .Include(a => a.Skills)
                 .ThenInclude(s => s.Skill)
+            .Include(a => a.ServiceRequests)
+                .ThenInclude(sr => sr.Review)
             .FirstOrDefaultAsync(a => a.Id == id, cancellationToken);
     }
 
@@ -266,6 +268,8 @@ public class AdvertisementRepository : Repository<Advertisement>, IAdvertisement
             .Include(a => a.Images.OrderBy(i => i.DisplayOrder))
             .Include(a => a.Skills)
                 .ThenInclude(s => s.Skill)
+            .Include(a => a.ServiceRequests)
+                .ThenInclude(sr => sr.Review)
             .FirstOrDefaultAsync(a => a.Slug == slug, cancellationToken);
     }
 
@@ -280,6 +284,8 @@ public class AdvertisementRepository : Repository<Advertisement>, IAdvertisement
             .Include(a => a.Images)
             .Include(a => a.Skills)
                 .ThenInclude(s => s.Skill)
+            .Include(a => a.ServiceRequests)
+                .ThenInclude(sr => sr.Review)
             .AsQueryable();
 
         if (status.HasValue)
@@ -357,6 +363,8 @@ public class AdvertisementRepository : Repository<Advertisement>, IAdvertisement
             .Include(a => a.Category)
             .Include(a => a.Images)
             .Include(a => a.Skills).ThenInclude(s => s.Skill)
+            .Include(a => a.ServiceRequests)
+                .ThenInclude(sr => sr.Review)
             .Where(a => a.ProfessionalProfileId == professionalProfileId);
 
         if (onlyPublished)

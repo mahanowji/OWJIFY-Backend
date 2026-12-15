@@ -65,15 +65,30 @@ public class ReviewService : IReviewService
         if (proProfileId == Guid.Empty)
             throw new BadRequestException("Professional profile or advertisement must be specified.");
 
+        var targetProfile = await _context.ProfessionalProfiles.FirstOrDefaultAsync(p => p.Id == proProfileId, cancellationToken);
+        if (targetProfile != null && targetProfile.UserId == customerId)
+        {
+            throw new BadRequestException("You cannot submit a review for your own profile or advertisement.");
+        }
+
         if (request.Rating < 1) request.Rating = 1;
         if (request.Rating > 5) request.Rating = 5;
 
         // Direct reviews allowed without booking: If no service request exists, link or create one to satisfy schema
         if (sr == null)
         {
-            sr = await _context.ServiceRequests
-                .Include(r => r.ProfessionalProfile).ThenInclude(p => p!.User)
-                .FirstOrDefaultAsync(r => r.CustomerId == customerId && r.ProfessionalProfileId == proProfileId, cancellationToken);
+            if (request.AdvertisementId.HasValue && request.AdvertisementId.Value != Guid.Empty)
+            {
+                sr = await _context.ServiceRequests
+                    .Include(r => r.ProfessionalProfile).ThenInclude(p => p!.User)
+                    .FirstOrDefaultAsync(r => r.CustomerId == customerId && r.AdvertisementId == request.AdvertisementId.Value, cancellationToken);
+            }
+            else
+            {
+                sr = await _context.ServiceRequests
+                    .Include(r => r.ProfessionalProfile).ThenInclude(p => p!.User)
+                    .FirstOrDefaultAsync(r => r.CustomerId == customerId && r.ProfessionalProfileId == proProfileId && r.AdvertisementId == null, cancellationToken);
+            }
         }
 
         if (sr == null)
@@ -83,8 +98,9 @@ public class ReviewService : IReviewService
                 RequestNumber = $"DIR-{DateTime.UtcNow:yyyyMMdd}-{Guid.NewGuid().ToString()[..6].ToUpper()}",
                 CustomerId = customerId,
                 ProfessionalProfileId = proProfileId,
-                Title = "Direct Review / نظر مستقیم",
-                Description = "Direct review for specialist without prior booking",
+                AdvertisementId = request.AdvertisementId,
+                Title = "Direct Review",
+                Description = "Direct review for specialist advertisement",
                 Status = RequestStatus.Completed,
                 CompletedAt = DateTime.UtcNow,
                 CreatedAt = DateTime.UtcNow
@@ -92,9 +108,24 @@ public class ReviewService : IReviewService
             _context.ServiceRequests.Add(sr);
             await _context.SaveChangesAsync(cancellationToken);
         }
+        else if (sr.AdvertisementId == null && request.AdvertisementId.HasValue)
+        {
+            sr.AdvertisementId = request.AdvertisementId.Value;
+            await _context.SaveChangesAsync(cancellationToken);
+        }
 
-        var existingReview = await _context.Reviews
-            .FirstOrDefaultAsync(r => r.CustomerId == customerId && (r.ServiceRequestId == sr.Id || r.ProfessionalProfileId == proProfileId), cancellationToken);
+        Review? existingReview = null;
+        if (request.AdvertisementId.HasValue && request.AdvertisementId.Value != Guid.Empty)
+        {
+            existingReview = await _context.Reviews
+                .Include(r => r.ServiceRequest)
+                .FirstOrDefaultAsync(r => r.CustomerId == customerId && r.ServiceRequest != null && r.ServiceRequest.AdvertisementId == request.AdvertisementId.Value, cancellationToken);
+        }
+        else
+        {
+            existingReview = await _context.Reviews
+                .FirstOrDefaultAsync(r => r.CustomerId == customerId && r.ServiceRequestId == sr.Id, cancellationToken);
+        }
 
         if (existingReview != null)
         {
@@ -181,7 +212,10 @@ public class ReviewService : IReviewService
 
     public async Task DeleteReviewAsync(Guid userId, Guid reviewId, CancellationToken cancellationToken = default)
     {
-        var review = await _context.Reviews.FirstOrDefaultAsync(r => r.Id == reviewId, cancellationToken);
+        var review = await _context.Reviews
+            .Include(r => r.Reply)
+            .Include(r => r.ServiceRequest)
+            .FirstOrDefaultAsync(r => r.Id == reviewId, cancellationToken);
         if (review == null)
             throw new NotFoundException(nameof(Review), reviewId);
 
@@ -192,10 +226,23 @@ public class ReviewService : IReviewService
             throw new ForbiddenException("You do not have permission to delete this review.");
 
         var proId = review.ProfessionalProfileId;
-        _context.Reviews.Remove(review);
-        await _context.SaveChangesAsync(cancellationToken);
 
+        if (review.Reply != null)
+        {
+            _context.ReviewReplies.Remove(review.Reply);
+        }
+
+        var dummySr = review.ServiceRequest;
+        _context.Reviews.Remove(review);
+
+        if (dummySr != null && dummySr.RequestNumber.StartsWith("DIR-"))
+        {
+            _context.ServiceRequests.Remove(dummySr);
+        }
+
+        await _context.SaveChangesAsync(cancellationToken);
         await RecalculateProfessionalRatingAsync(proId, cancellationToken);
+        await _auditLogService.LogAsync(userId, null, "DeleteReview", nameof(Review), reviewId.ToString());
     }
 
     public async Task<PagedResult<ReviewDto>> GetProfessionalReviewsAsync(Guid professionalProfileId, PaginationParams pagination, CancellationToken cancellationToken = default)
@@ -211,7 +258,21 @@ public class ReviewService : IReviewService
         if (ad == null)
             throw new NotFoundException(nameof(Advertisement), advertisementId);
 
-        return await GetProfessionalReviewsAsync(ad.ProfessionalProfileId, pagination, cancellationToken);
+        var query = _context.Reviews
+            .Include(r => r.Customer)
+            .Include(r => r.Reply).ThenInclude(rp => rp!.ProfessionalProfile).ThenInclude(p => p!.User)
+            .Include(r => r.ServiceRequest)
+            .Where(r => r.ServiceRequest != null && r.ServiceRequest.AdvertisementId == advertisementId)
+            .OrderByDescending(r => r.CreatedAt);
+
+        var total = await query.CountAsync(cancellationToken);
+        var items = await query
+            .Skip((pagination.PageNumber - 1) * pagination.PageSize)
+            .Take(pagination.PageSize)
+            .ToListAsync(cancellationToken);
+
+        var dtos = items.Select(MapToDto).ToList();
+        return new PagedResult<ReviewDto>(dtos, total, pagination.PageNumber, pagination.PageSize);
     }
 
     public async Task<ReviewReplyDto> ReplyToReviewAsync(Guid userId, Guid reviewId, CreateReviewReplyRequest request, CancellationToken cancellationToken = default)
